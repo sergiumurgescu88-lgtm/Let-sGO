@@ -42,6 +42,7 @@ import AuditJournal from './AuditJournal';
 import { ComplianceMatrix90 } from './ComplianceMatrix90';
 import DailyReportModule from './DailyReportModule';
 import DocumentAnalyzer from './DocumentAnalyzer';
+import HermesCronMap from './HermesCronMap';
 import HermesRiskWidget from './HermesRiskWidget';
 import { ReportModal } from './ReportModal';
 
@@ -1594,33 +1595,37 @@ export default function Plan90Dashboard({
           )}
 
           {activeTab === 'audit' && (
-            <div className="flex flex-col gap-6 md:grid md:grid-cols-12 md:items-start">
-              <div className="flex flex-col gap-6 md:col-span-7">
-                <DocumentAnalyzer onConvertToAuditNote={setAuditDraft} />
-                <AuditJournal
-                  entries={auditEntries}
-                  onAddEntry={handleAddAuditEntry}
-                  onDeleteEntry={handleDeleteAuditEntry}
-                  onExportCsv={handleExportAuditCsv}
-                  onExportSnapshotJson={handleExportSnapshotJson}
-                  onImportSnapshotFile={handleImportSnapshotFile}
-                  importFeedback={importFeedback}
-                  prefillDraft={auditDraft}
-                />
+            <div className="flex flex-col gap-6">
+              <div className="flex flex-col gap-6 md:grid md:grid-cols-12 md:items-start">
+                <div className="flex flex-col gap-6 md:col-span-7">
+                  <DocumentAnalyzer onConvertToAuditNote={setAuditDraft} />
+                  <AuditJournal
+                    entries={auditEntries}
+                    onAddEntry={handleAddAuditEntry}
+                    onDeleteEntry={handleDeleteAuditEntry}
+                    onExportCsv={handleExportAuditCsv}
+                    onExportSnapshotJson={handleExportSnapshotJson}
+                    onImportSnapshotFile={handleImportSnapshotFile}
+                    importFeedback={importFeedback}
+                    prefillDraft={auditDraft}
+                  />
+                </div>
+
+                <div className="md:sticky md:top-24 md:col-span-5">
+                  <HermesRiskWidget
+                    totalProgress={totalZileParcurse}
+                    totalDays={PLAN_META.totalZile}
+                    reportsCount={reports.length}
+                    auditCount={auditEntries.length}
+                    blockedCount={reports.filter((r) => r.status === 'Blocked').length}
+                    currentDay={`Ziua ${elapsedTotal > 0 ? elapsedTotal : 1} · ${
+                      currentWorkingDay ? currentWorkingDay.displayDate : PLAN_META.displayStart
+                    }`}
+                  />
+                </div>
               </div>
 
-              <div className="md:sticky md:top-24 md:col-span-5">
-                <HermesRiskWidget
-                  totalProgress={totalZileParcurse}
-                  totalDays={PLAN_META.totalZile}
-                  reportsCount={reports.length}
-                  auditCount={auditEntries.length}
-                  blockedCount={reports.filter((r) => r.status === 'Blocked').length}
-                  currentDay={`Ziua ${elapsedTotal > 0 ? elapsedTotal : 1} · ${
-                    currentWorkingDay ? currentWorkingDay.displayDate : PLAN_META.displayStart
-                  }`}
-                />
-              </div>
+              <HermesCronMap />
             </div>
           )}
         </main>
