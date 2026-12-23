@@ -23,6 +23,7 @@ import {
   deleteAuditEntry,
   getAuditEntriesSync,
 } from '../services/g4Database';
+import VoiceMicButton from './VoiceMicButton';
 
 const AUDIT_AUTHORS = ['Sergiu', 'Ionuț', 'Legal', 'IT'];
 
@@ -150,6 +151,10 @@ export default function AuditJournal({
   const [actionFilter, setActionFilter] = useState('Toate');
   const [statusFilter, setStatusFilter] = useState('Toate');
   const [searchQuery, setSearchQuery] = useState('');
+  const [semanticMatches, setSemanticMatches] = useState(null); // Map<id, score> | null
+  const [semanticQueryLabel, setSemanticQueryLabel] = useState('');
+  const [isSemanticSearching, setIsSemanticSearching] = useState(false);
+  const [semanticError, setSemanticError] = useState('');
 
   const fileInputRef = useRef(null);
   const formSectionRef = useRef(null);
@@ -158,6 +163,7 @@ export default function AuditJournal({
   const exportTimerRef = useRef(null);
   const lastAnalyzedRef = useRef('');
   const analysisReqIdRef = useRef(0);
+  const semanticReqIdRef = useRef(0);
   const lastPrefillIdRef = useRef(null);
 
   useEffect(() => {
@@ -262,22 +268,123 @@ export default function AuditJournal({
     );
   }, [entries]);
 
+  const runSemanticSearch = async (rawQuery) => {
+    const trimmed = (rawQuery ?? searchQuery).trim();
+    if (!trimmed) {
+      setSemanticMatches(null);
+      setSemanticQueryLabel('');
+      setSemanticError('');
+      return;
+    }
+    if (sortedEntries.length === 0) {
+      setSemanticMatches(new Map());
+      setSemanticQueryLabel(trimmed);
+      return;
+    }
+
+    const reqId = semanticReqIdRef.current + 1;
+    semanticReqIdRef.current = reqId;
+    setIsSemanticSearching(true);
+    setSemanticError('');
+
+    try {
+      const payloadEntries = sortedEntries.slice(0, 100).map((entry) => ({
+        id: entry.id,
+        text: `${entry.actiune || 'Notă audit'} | ${entry.severitate || 'Info'} | ${entry.autor || ''} | Etapa ${entry.stageId || ''} | ${entry.detalii || ''}`,
+      }));
+
+      const response = await fetch('/api/audit-semantic-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: trimmed,
+          entries: payloadEntries,
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (semanticReqIdRef.current !== reqId) return;
+
+      if (!response.ok || !Array.isArray(data.matches)) {
+        throw new Error(data.error || 'Nu am putut rula căutarea semantică AI.');
+      }
+
+      const map = new Map();
+      for (const item of data.matches) {
+        if (item && typeof item.id === 'string' && typeof item.score === 'number') {
+          map.set(item.id, item.score);
+        }
+      }
+      setSemanticMatches(map);
+      setSemanticQueryLabel(trimmed);
+    } catch (err) {
+      if (semanticReqIdRef.current !== reqId) return;
+      setSemanticMatches(null);
+      setSemanticQueryLabel('');
+      setSemanticError(
+        err instanceof Error ? err.message : 'Eroare la căutarea semantică.'
+      );
+    } finally {
+      if (semanticReqIdRef.current === reqId) {
+        setIsSemanticSearching(false);
+      }
+    }
+  };
+
+  const clearSearch = () => {
+    semanticReqIdRef.current += 1;
+    setSearchQuery('');
+    setSemanticMatches(null);
+    setSemanticQueryLabel('');
+    setSemanticError('');
+    setIsSemanticSearching(false);
+  };
+
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return sortedEntries.filter((entry) => {
+    const baseFiltered = sortedEntries.filter((entry) => {
       if (stageFilter !== 'Toate' && String(entry.stageId) !== stageFilter) return false;
       if (actionFilter !== 'Toate' && (entry.actiune || 'Notă audit') !== actionFilter)
         return false;
       if (statusFilter !== 'Toate' && (entry.severitate || 'Info') !== statusFilter) return false;
-      if (!q) return true;
-      return (
+      return true;
+    });
+
+    if (semanticMatches && semanticQueryLabel) {
+      const scored = baseFiltered
+        .map((entry) => {
+          const score = semanticMatches.get(entry.id) ?? 0;
+          const exactHit =
+            q.length > 0 &&
+            (String(entry.autor || '').toLowerCase().includes(q) ||
+              String(entry.actiune || '').toLowerCase().includes(q) ||
+              String(entry.detalii || '').toLowerCase().includes(q) ||
+              String(entry.severitate || '').toLowerCase().includes(q));
+          return { entry, score, exactHit };
+        })
+        .filter((item) => item.exactHit || item.score >= 0.42)
+        .sort((a, b) => b.score - a.score);
+
+      return scored.map((item) => item.entry);
+    }
+
+    if (!q) return baseFiltered;
+    return baseFiltered.filter(
+      (entry) =>
         String(entry.autor || '').toLowerCase().includes(q) ||
         String(entry.actiune || '').toLowerCase().includes(q) ||
         String(entry.detalii || '').toLowerCase().includes(q) ||
         String(entry.severitate || '').toLowerCase().includes(q)
-      );
-    });
-  }, [sortedEntries, stageFilter, actionFilter, statusFilter, searchQuery]);
+    );
+  }, [
+    sortedEntries,
+    stageFilter,
+    actionFilter,
+    statusFilter,
+    searchQuery,
+    semanticMatches,
+    semanticQueryLabel,
+  ]);
 
   const stats = useMemo(() => {
     const total = entries.length;
@@ -573,25 +680,40 @@ export default function AuditJournal({
                 </AnimatePresence>
               </div>
 
-              <textarea
-                ref={observationRef}
-                id="aj-observation"
-                rows={4}
-                required
-                value={observatie}
-                onChange={(e) => {
-                  setObservatie(e.target.value);
-                  if (error) setError('');
-                  if (aiAnalysisError) setAiAnalysisError('');
-                }}
-                onBlur={(e) => analyzeObservationSeverity(e.target.value)}
-                placeholder="Constatare, verificare sau recomandare..."
-                className={`mt-2 w-full resize-none rounded-xl border bg-white/80 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 transition-all duration-200 focus:bg-white focus:outline-none focus:ring-2 md:text-sm dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950 ${
-                  error
-                    ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20'
-                    : 'border-slate-200/90 focus:border-blue-500 focus:ring-blue-500/20 dark:border-slate-700/70'
-                }`}
-              />
+              <div className="relative mt-2">
+                <textarea
+                  ref={observationRef}
+                  id="aj-observation"
+                  rows={4}
+                  required
+                  value={observatie}
+                  onChange={(e) => {
+                    setObservatie(e.target.value);
+                    if (error) setError('');
+                    if (aiAnalysisError) setAiAnalysisError('');
+                  }}
+                  onBlur={(e) => analyzeObservationSeverity(e.target.value)}
+                  placeholder="Constatare, verificare sau recomandare..."
+                  className={`w-full resize-none rounded-xl border bg-white/80 py-3 pr-16 pl-4 text-base text-slate-900 placeholder:text-slate-400 transition-all duration-200 focus:bg-white focus:outline-none focus:ring-2 md:pr-14 md:text-sm dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950 ${
+                    error
+                      ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20'
+                      : 'border-slate-200/90 focus:border-blue-500 focus:ring-blue-500/20 dark:border-slate-700/70'
+                  }`}
+                />
+                <VoiceMicButton
+                  fieldLabel="Observație de audit"
+                  onTranscript={(text) => {
+                    setObservatie((prev) => {
+                      const base = prev.trimEnd();
+                      return base ? `${base} ${text}` : text;
+                    });
+                    if (error) setError('');
+                    if (aiAnalysisError) setAiAnalysisError('');
+                    observationRef.current?.focus();
+                  }}
+                  className="absolute top-2.5 right-2.5 z-10"
+                />
+              </div>
               {error && (
                 <p role="alert" className="mt-1.5 text-xs font-medium text-rose-500">
                   {error}
@@ -743,22 +865,79 @@ export default function AuditJournal({
                 </button>
               </div>
 
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
-                  aria-hidden="true"
-                />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Caută în jurnal..."
-                  aria-label="Caută în jurnalul de audit"
-                  className="h-12 min-h-[48px] w-full rounded-xl border border-slate-200/80 bg-white/75 pr-3 pl-9 text-base text-slate-900 placeholder:text-slate-400 backdrop-blur-md transition-all duration-200 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 sm:w-44 md:h-10 md:min-h-[40px] md:text-xs dark:border-slate-700/60 dark:bg-slate-900/75 dark:text-slate-100 dark:placeholder:text-slate-500"
-                />
+              <div className="flex flex-col gap-1.5 sm:w-auto">
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1">
+                    <Search
+                      className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setSearchQuery(next);
+                        if (semanticError) setSemanticError('');
+                        if (!next.trim()) {
+                          setSemanticMatches(null);
+                          setSemanticQueryLabel('');
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          runSemanticSearch(searchQuery);
+                        }
+                      }}
+                      placeholder="Caută inteligent (ex: probleme cu banii)..."
+                      aria-label="Caută semantic în jurnalul de audit"
+                      className="h-12 min-h-[48px] w-full rounded-xl border border-slate-200/80 bg-white/75 pr-3 pl-9 text-base text-slate-900 placeholder:text-slate-400 backdrop-blur-md transition-all duration-200 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 sm:w-64 md:h-10 md:min-h-[40px] md:text-xs dark:border-slate-700/60 dark:bg-slate-900/75 dark:text-slate-100 dark:placeholder:text-slate-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => runSemanticSearch(searchQuery)}
+                    disabled={isSemanticSearching || !searchQuery.trim()}
+                    title="Căutare semantică AI (potrivește după intenție)"
+                    className="inline-flex h-12 min-h-[48px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-blue-500/30 bg-blue-600 px-3 text-xs font-semibold text-white shadow-sm transition-all duration-200 hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50 md:h-10 md:min-h-[40px]"
+                  >
+                    {isSemanticSearching ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span className="whitespace-nowrap">AI Match</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
+
+          {(semanticQueryLabel || semanticError) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-500/20 bg-blue-500/8 px-3.5 py-2.5 text-xs dark:border-blue-400/25 dark:bg-blue-500/10">
+              {semanticError ? (
+                <p role="alert" className="font-medium text-rose-600 dark:text-rose-400">
+                  {semanticError} (Se folosește potrivirea clasică.)
+                </p>
+              ) : (
+                <p className="inline-flex flex-wrap items-center gap-1.5 text-blue-800 dark:text-blue-200">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                  <span>
+                    Căutare semantică pentru <strong>„{semanticQueryLabel}”</strong> ·{' '}
+                    {filteredEntries.length} {filteredEntries.length === 1 ? 'rezultat' : 'rezultate'} ordonate după relevanță.
+                  </span>
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={clearSearch}
+                className="cursor-pointer font-semibold text-blue-700 underline-offset-2 hover:underline dark:text-blue-300"
+              >
+                Șterge căutarea
+              </button>
+            </div>
+          )}
 
           {entries.length === 0 ? (
             <div className="rounded-2xl border border-white/20 bg-white/70 px-6 py-16 text-center shadow-xl shadow-blue-500/5 ring-1 ring-slate-900/5 backdrop-blur-xl dark:border-slate-700/50 dark:bg-slate-900/70">
@@ -781,7 +960,7 @@ export default function AuditJournal({
                     setStageFilter('Toate');
                     setStatusFilter('Toate');
                     setActionFilter('Toate');
-                    setSearchQuery('');
+                    clearSearch();
                   }}
                   className="mt-4 h-12 min-h-[48px] rounded-xl border border-slate-200 bg-white/80 px-5 text-sm font-medium text-slate-700 hover:bg-white dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-200 cursor-pointer"
                 >
@@ -819,6 +998,13 @@ export default function AuditJournal({
                             <BadgeIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                             <span>{badge.label}</span>
                           </span>
+
+                          {semanticMatches && semanticQueryLabel && semanticMatches.has(entry.id) && (
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/12 px-2 py-1 font-mono text-[11px] font-semibold text-blue-700 tabular-nums dark:border-blue-400/35 dark:bg-blue-500/20 dark:text-blue-300">
+                              <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span>{Math.round(semanticMatches.get(entry.id) * 100)}% potrivire</span>
+                            </span>
+                          )}
 
                           <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                             {entry.autor}

@@ -396,6 +396,24 @@ export default function HermesCronMap() {
                           </p>
                         </div>
 
+                        {Array.isArray(agent.watchQueries) && agent.watchQueries.length > 0 && (
+                          <div className="md:col-span-3">
+                            <p className="font-semibold text-slate-700 dark:text-slate-200">
+                              Termeni monitorizați (Google Search)
+                            </p>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {agent.watchQueries.map((q) => (
+                                <span
+                                  key={q}
+                                  className="rounded-lg border border-indigo-400/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-medium text-indigo-800 dark:border-indigo-400/35 dark:bg-indigo-500/15 dark:text-indigo-200"
+                                >
+                                  {q}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         <div className="md:col-span-3">
                           <p className="font-semibold text-slate-700 dark:text-slate-200">
                             Directivă sistem (Prompt sub-agent)

@@ -3,10 +3,25 @@ import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   ChevronRight,
   CornerDownLeft,
+  ExternalLink,
+  FilePlus2,
+  Globe,
+  Loader2,
   RotateCcw,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { HERMES_BLUEPRINT } from '../data/hermesBlueprint';
+
+const MARKET_RESEARCHER_AGENT = HERMES_BLUEPRINT.subAgents.find(
+  (agent) => agent.id === 'market-researcher'
+);
+
+const RESEARCH_WATCH_QUERIES = MARKET_RESEARCHER_AGENT?.watchQueries || [
+  'G4 Markets Trustpilot review nou',
+  'FSCA 47701 update',
+  'FundingPips T&C changes',
+];
 
 const INITIAL_ALERTS = [
   {
@@ -34,6 +49,7 @@ const QUICK_COMMANDS = [
   { cmd: '/raport', label: '/raport' },
   { cmd: '/risc', label: '/risc' },
   { cmd: '/compliance', label: '/compliance' },
+  { cmd: '/research', label: '/research' },
   { cmd: '/urgente', label: '/urgente' },
   { cmd: '/help', label: '/help' },
 ];
@@ -68,6 +84,12 @@ const ENTRY_STYLES = {
     card: 'border-slate-700/70 bg-slate-900/50',
     accent: 'bg-slate-400/60',
     label: 'INFO',
+  },
+  research: {
+    text: 'text-indigo-200',
+    card: 'border-indigo-400/30 bg-indigo-500/[0.08]',
+    accent: 'bg-indigo-400/80',
+    label: 'MARKET RESEARCH',
   },
 };
 
@@ -127,7 +149,7 @@ function buildSimulatedResponse(rawCommand, context) {
   if (cmd === '/help') {
     return {
       type: 'info',
-      text: 'ℹ️ HERMES [COMENZI]: /status · /raport · /risc · /compliance · /urgente · /clear · /help',
+      text: 'ℹ️ HERMES [COMENZI]: /status · /raport · /risc · /compliance · /research · /urgente · /clear · /help',
     };
   }
 
@@ -144,9 +166,12 @@ export default function HermesRiskWidget({
   auditCount = 0,
   blockedCount = 0,
   currentDay = 'Ziua 3 · 23.12.2026',
+  onProposeAuditNote,
 }) {
   const [alerts, setAlerts] = useState(INITIAL_ALERTS);
   const [command, setCommand] = useState('');
+  const [activeResearchQuery, setActiveResearchQuery] = useState('');
+  const [proposedIds, setProposedIds] = useState(() => new Set());
   const feedRef = useRef(null);
 
   useEffect(() => {
@@ -155,13 +180,114 @@ export default function HermesRiskWidget({
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, [alerts]);
 
+  const runMarketResearch = async (query) => {
+    const trimmedQuery = query.trim();
+    if (!trimmedQuery || activeResearchQuery) return;
+
+    const nowTs = getTimeStamp();
+    setActiveResearchQuery(trimmedQuery);
+    setAlerts((prev) => [
+      ...prev,
+      {
+        id: `h-rs-start-${Date.now()}`,
+        type: 'command',
+        timestamp: nowTs,
+        text: `> /research "${trimmedQuery}"`,
+      },
+      {
+        id: `h-rs-wait-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        type: 'info',
+        timestamp: nowTs,
+        text: `🔎 MARKET RESEARCHER: Se verifică Google Search pentru „${trimmedQuery}”...`,
+      },
+    ]);
+
+    try {
+      const response = await fetch('/api/market-research-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: trimmedQuery }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.summary) {
+        throw new Error(
+          data.error || 'Nu am putut obține rezultate de pe Google Search momentan.'
+        );
+      }
+
+      const resultId = `h-rs-done-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setAlerts((prev) => [
+        ...prev,
+        {
+          id: resultId,
+          type: 'research',
+          timestamp: getTimeStamp(),
+          text: data.summary,
+          research: {
+            query: trimmedQuery,
+            summary: data.summary,
+            sources: Array.isArray(data.sources) ? data.sources : [],
+            suggestedSeverity: data.suggestedSeverity || 'Atenție',
+            needsValidationBy: data.needsValidationBy || 'Sergiu',
+          },
+        },
+      ]);
+    } catch (err) {
+      setAlerts((prev) => [
+        ...prev,
+        {
+          id: `h-rs-err-${Date.now()}`,
+          type: 'risk',
+          timestamp: getTimeStamp(),
+          text: `✖ MARKET RESEARCHER: ${
+            err instanceof Error
+              ? err.message
+              : 'Eroare la interogarea Google Search.'
+          }`,
+        },
+      ]);
+    } finally {
+      setActiveResearchQuery('');
+    }
+  };
+
+  const handleProposeToAudit = (alertId, research) => {
+    if (!research || typeof onProposeAuditNote !== 'function') return;
+    const sourcesBlock =
+      research.sources.length > 0
+        ? `\nSurse:\n${research.sources.map((s) => `- ${s.title}: ${s.url}`).join('\n')}`
+        : '\nSurse: Fără linkuri directe returnate.';
+
+    onProposeAuditNote({
+      id: `mr-${Date.now()}`,
+      stageId: 1,
+      severitate: research.suggestedSeverity || 'Atenție',
+      observatie: `[Market Researcher · Google Search] „${research.query}”\n\nRezumat:\n${research.summary}${sourcesBlock}\n\nStatus: Propunere generată automat — necesită validarea lui Sergiu (Observator) înainte de escaladare către Ionuț / Legal.`,
+    });
+
+    setProposedIds((prev) => {
+      const next = new Set(prev);
+      next.add(alertId);
+      return next;
+    });
+  };
+
   const runCommand = (rawInput) => {
     const trimmed = rawInput.trim();
     if (!trimmed) return;
 
-    if (trimmed.toLowerCase() === '/clear') {
+    const lower = trimmed.toLowerCase();
+    if (lower === '/clear') {
       setAlerts([]);
       setCommand('');
+      return;
+    }
+
+    if (lower === '/research' || lower.startsWith('/research ')) {
+      const customQuery = trimmed.slice(9).trim();
+      setCommand('');
+      runMarketResearch(customQuery || RESEARCH_WATCH_QUERIES[0]);
       return;
     }
 
@@ -327,14 +453,102 @@ export default function HermesRiskWidget({
                         {alert.timestamp}
                       </time>
                     </div>
-                    <p className={`break-words text-xs leading-relaxed ${style.text}`}>
+                    <p className={`whitespace-pre-wrap break-words text-xs leading-relaxed ${style.text}`}>
                       {alert.text}
                     </p>
+
+                    {alert.research && (
+                      <div className="mt-3 space-y-2.5 border-t border-indigo-400/20 pt-2.5">
+                        {alert.research.sources.length > 0 && (
+                          <div className="space-y-1">
+                            <p className="text-[10px] font-semibold tracking-wider text-indigo-300/90 uppercase">
+                              Surse citate (Google Search)
+                            </p>
+                            <ul className="space-y-1">
+                              {alert.research.sources.map((src) => (
+                                <li key={src.url}>
+                                  <a
+                                    href={src.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex max-w-full items-center gap-1 text-[11px] text-sky-300 underline decoration-sky-400/40 underline-offset-2 transition-colors hover:text-sky-200"
+                                  >
+                                    <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                    <span className="truncate">{src.title}</span>
+                                  </a>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10px] text-amber-300/90">
+                            Necesită validare: {alert.research.needsValidationBy} · Severitate propusă:{' '}
+                            <strong>{alert.research.suggestedSeverity}</strong>
+                          </span>
+
+                          {typeof onProposeAuditNote === 'function' && (
+                            <button
+                              type="button"
+                              onClick={() => handleProposeToAudit(alert.id, alert.research)}
+                              className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-all duration-200 md:min-h-[30px] ${
+                                proposedIds.has(alert.id)
+                                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                                  : 'border-indigo-400/40 bg-indigo-500/20 text-indigo-100 hover:border-indigo-300/70 hover:bg-indigo-500/30'
+                              }`}
+                            >
+                              <FilePlus2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              <span>
+                                {proposedIds.has(alert.id)
+                                  ? 'Propunere trimisă în Audit'
+                                  : 'Propune notă în Audit'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </motion.article>
                 );
               })}
             </AnimatePresence>
           )}
+        </div>
+
+        {/* Market Researcher (Google Search Grounding) Bar */}
+        <div className="border-t border-slate-800/80 bg-indigo-950/20 px-4 py-3 md:px-5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-indigo-300">
+              <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>market-researcher · Google Search</span>
+            </span>
+            <span className="font-mono text-[10px] text-slate-400">
+              Cron: Luni 10:00
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {RESEARCH_WATCH_QUERIES.map((q) => {
+              const isRunning = activeResearchQuery === q;
+              return (
+                <motion.button
+                  key={q}
+                  type="button"
+                  whileTap={{ scale: 0.97 }}
+                  disabled={Boolean(activeResearchQuery)}
+                  onClick={() => runMarketResearch(q)}
+                  className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border border-indigo-400/30 bg-slate-900/75 px-2.5 text-[11px] font-medium text-indigo-200 transition-all duration-200 hover:border-indigo-400/60 hover:bg-indigo-500/20 hover:text-white disabled:cursor-wait disabled:opacity-60 md:min-h-[30px]"
+                >
+                  {isRunning ? (
+                    <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Globe className="h-3 w-3 shrink-0 text-indigo-400" aria-hidden="true" />
+                  )}
+                  <span>{q}</span>
+                </motion.button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Interactive Quick Command Chips */}

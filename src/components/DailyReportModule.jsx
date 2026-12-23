@@ -9,9 +9,11 @@ import {
   Clock,
   Copy,
   Filter,
+  Loader2,
   Mail,
   Pencil,
   Send,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -29,6 +31,7 @@ import {
   getAllReportsSync,
   saveReport,
 } from '../services/g4Database';
+import VoiceMicButton from './VoiceMicButton';
 
 const MANAGEMENT_RECIPIENTS = 'adi@g4trade.online, ionut@g4trade.online';
 
@@ -75,7 +78,9 @@ ${report.lucratAzi?.trim() || '[Necompletat]'}
 ${report.inchis?.trim() || '[Necompletat]'}
 
 ⚠️ CE ESTE BLOCAT (și de cine depinde):
-${report.blocat?.trim() || '[Necompletat]'} - Departament: ${report.department || 'IT'}
+${report.blocat?.trim() || '[Necompletat]'} - Departament: ${report.department || 'IT'}${
+    typeof report.riskScore === 'number' ? `\n📊 Risk Score (AI): ${report.riskScore}/10` : ''
+  }
 
 📅 CE URMEAZĂ MÂINE:
 ${report.urmeazaMaine?.trim() || '[Necompletat]'}
@@ -117,12 +122,15 @@ export default function DailyReportModule({
   const [author, setAuthor] = useState('Sergiu');
   const [status, setStatus] = useState('On Track');
   const [department, setDepartment] = useState('IT');
+  const [departmentManuallySelected, setDepartmentManuallySelected] = useState(false);
   const [lucratAzi, setLucratAzi] = useState('');
   const [inchis, setInchis] = useState('');
   const [blocat, setBlocat] = useState('');
   const [urmeazaMaine, setUrmeazaMaine] = useState('');
   const [errors, setErrors] = useState({});
   const [successMessage, setSuccessMessage] = useState('');
+  const [isScoringRisk, setIsScoringRisk] = useState(false);
+  const [riskAnalysisError, setRiskAnalysisError] = useState('');
 
   const [statusFilter, setStatusFilter] = useState('Toate');
   const [deptFilter, setDeptFilter] = useState('Toate');
@@ -215,14 +223,69 @@ export default function DailyReportModule({
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setSuccessMessage('');
+    setRiskAnalysisError('');
 
     if (!validate()) return;
 
     const wd = findWorkingDayByIso(reportDate);
     const nowIso = new Date().toISOString();
+
+    let resolvedDepartment = department;
+    let riskScore = null;
+    let riskConfidence = null;
+    let suggestedDepartment = null;
+    let departmentConfidence = null;
+    let departmentAutoAssigned = false;
+
+    if (status === 'Blocked') {
+      setIsScoringRisk(true);
+      try {
+        const response = await fetch('/api/score-blocked-report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            lucratAzi: lucratAzi.trim(),
+            inchis: inchis.trim(),
+            blocat: blocat.trim(),
+            urmeazaMaine: urmeazaMaine.trim(),
+          }),
+        });
+
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || typeof data.riskScore !== 'number') {
+          throw new Error(data.error || 'Nu am putut calcula Risk Score AI.');
+        }
+
+        riskScore = data.riskScore;
+        riskConfidence =
+          typeof data.riskConfidence === 'number' ? data.riskConfidence : null;
+        suggestedDepartment =
+          typeof data.suggestedDepartment === 'string' &&
+          DEPARTMENTS.includes(data.suggestedDepartment)
+            ? data.suggestedDepartment
+            : null;
+        departmentConfidence =
+          typeof data.departmentConfidence === 'number'
+            ? data.departmentConfidence
+            : null;
+
+        if (!departmentManuallySelected && suggestedDepartment) {
+          resolvedDepartment = suggestedDepartment;
+          departmentAutoAssigned = true;
+        }
+      } catch (err) {
+        setRiskAnalysisError(
+          err instanceof Error
+            ? `${err.message} Raportul a fost salvat fără Risk Score AI.`
+            : 'Nu am putut calcula Risk Score AI. Raportul a fost salvat.'
+        );
+      } finally {
+        setIsScoringRisk(false);
+      }
+    }
 
     const newReport = {
       id: `dr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -234,12 +297,21 @@ export default function DailyReportModule({
       stageId: wd ? wd.stageId : inferStageIdFromDate(reportDate),
       author: author.trim() || 'Sergiu',
       status,
-      department,
+      department: resolvedDepartment,
       lucratAzi: lucratAzi.trim(),
       inchis: inchis.trim(),
       blocat: blocat.trim(),
       urmeazaMaine: urmeazaMaine.trim(),
       createdAt: nowIso,
+      ...(riskScore !== null
+        ? {
+            riskScore,
+            riskConfidence,
+            suggestedDepartment,
+            departmentConfidence,
+            departmentAutoAssigned,
+          }
+        : {}),
     };
 
     if (isControlled) {
@@ -254,10 +326,17 @@ export default function DailyReportModule({
     setInchis('');
     setBlocat('');
     setUrmeazaMaine('');
+    setDepartmentManuallySelected(false);
     setErrors({});
-    setSuccessMessage(`Raportul pentru ${newReport.displayDate} a fost salvat.`);
+    setSuccessMessage(
+      riskScore !== null
+        ? `Raport salvat (${newReport.displayDate}) · Risk Score: ${riskScore}/10${
+            departmentAutoAssigned ? ` · Dept. AI: ${resolvedDepartment}` : ''
+          }.`
+        : `Raportul pentru ${newReport.displayDate} a fost salvat.`
+    );
     if (successTimerRef.current) clearTimeout(successTimerRef.current);
-    successTimerRef.current = setTimeout(() => setSuccessMessage(''), 3500);
+    successTimerRef.current = setTimeout(() => setSuccessMessage(''), 4500);
   };
 
   const handleDelete = (report) => {
@@ -270,8 +349,18 @@ export default function DailyReportModule({
     }
   };
 
+  const appendTranscript = (setter, errorKey, transcript) => {
+    setter((prev) => {
+      const base = prev.trimEnd();
+      return base ? `${base} ${transcript}` : transcript;
+    });
+    if (errors[errorKey]) {
+      setErrors((prev) => ({ ...prev, [errorKey]: undefined }));
+    }
+  };
+
   const textareaClass = (hasError) =>
-    `mt-2 w-full resize-none rounded-xl border bg-white/80 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 transition-all duration-200 focus:bg-white focus:outline-none focus:ring-2 md:text-sm dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950 ${
+    `w-full resize-none rounded-xl border bg-white/80 py-3 pr-16 pl-4 text-base text-slate-900 placeholder:text-slate-400 transition-all duration-200 focus:bg-white focus:outline-none focus:ring-2 md:pr-14 md:text-sm dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950 ${
       hasError
         ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20'
         : 'border-slate-200/90 focus:border-blue-500 focus:ring-blue-500/20 dark:border-slate-700/70'
@@ -404,18 +493,25 @@ export default function DailyReportModule({
                 >
                   1. Ce s-a lucrat azi <span className="text-rose-500">*</span>
                 </label>
-                <textarea
-                  id="dr-lucrat"
-                  rows={4}
-                  required
-                  value={lucratAzi}
-                  onChange={(e) => {
-                    setLucratAzi(e.target.value);
-                    if (errors.lucratAzi) setErrors((prev) => ({ ...prev, lucratAzi: undefined }));
-                  }}
-                  placeholder="Activitățile observate și executate astăzi..."
-                  className={textareaClass(Boolean(errors.lucratAzi))}
-                />
+                <div className="relative mt-2">
+                  <textarea
+                    id="dr-lucrat"
+                    rows={4}
+                    required
+                    value={lucratAzi}
+                    onChange={(e) => {
+                      setLucratAzi(e.target.value);
+                      if (errors.lucratAzi) setErrors((prev) => ({ ...prev, lucratAzi: undefined }));
+                    }}
+                    placeholder="Activitățile observate și executate astăzi..."
+                    className={textareaClass(Boolean(errors.lucratAzi))}
+                  />
+                  <VoiceMicButton
+                    fieldLabel="Ce s-a lucrat azi"
+                    onTranscript={(text) => appendTranscript(setLucratAzi, 'lucratAzi', text)}
+                    className="absolute top-2.5 right-2.5 z-10"
+                  />
+                </div>
                 {errors.lucratAzi && (
                   <p className="mt-1 text-xs font-medium text-rose-500">{errors.lucratAzi}</p>
                 )}
@@ -428,18 +524,25 @@ export default function DailyReportModule({
                 >
                   2. Ce s-a închis <span className="text-rose-500">*</span>
                 </label>
-                <textarea
-                  id="dr-inchis"
-                  rows={4}
-                  required
-                  value={inchis}
-                  onChange={(e) => {
-                    setInchis(e.target.value);
-                    if (errors.inchis) setErrors((prev) => ({ ...prev, inchis: undefined }));
-                  }}
-                  placeholder="Livrabile finalizate, verificări închise..."
-                  className={textareaClass(Boolean(errors.inchis))}
-                />
+                <div className="relative mt-2">
+                  <textarea
+                    id="dr-inchis"
+                    rows={4}
+                    required
+                    value={inchis}
+                    onChange={(e) => {
+                      setInchis(e.target.value);
+                      if (errors.inchis) setErrors((prev) => ({ ...prev, inchis: undefined }));
+                    }}
+                    placeholder="Livrabile finalizate, verificări închise..."
+                    className={textareaClass(Boolean(errors.inchis))}
+                  />
+                  <VoiceMicButton
+                    fieldLabel="Ce s-a închis"
+                    onTranscript={(text) => appendTranscript(setInchis, 'inchis', text)}
+                    className="absolute top-2.5 right-2.5 z-10"
+                  />
+                </div>
                 {errors.inchis && (
                   <p className="mt-1 text-xs font-medium text-rose-500">{errors.inchis}</p>
                 )}
@@ -459,7 +562,10 @@ export default function DailyReportModule({
                       id="dr-department"
                       aria-label="Selectează departamentul de care depinde"
                       value={department}
-                      onChange={(e) => setDepartment(e.target.value)}
+                      onChange={(e) => {
+                        setDepartment(e.target.value);
+                        setDepartmentManuallySelected(true);
+                      }}
                       className="h-12 min-h-[48px] rounded-xl border border-slate-200/90 bg-white/80 px-3 text-base font-semibold text-slate-700 transition-all duration-200 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 md:h-9 md:min-h-[36px] md:text-xs dark:border-slate-700/70 dark:bg-slate-950/60 dark:text-slate-200"
                     >
                       {DEPARTMENTS.map((dept) => (
@@ -468,20 +574,32 @@ export default function DailyReportModule({
                         </option>
                       ))}
                     </select>
+                    {status === 'Blocked' && (
+                      <span className="text-[11px] font-medium text-blue-600 dark:text-blue-400">
+                        {departmentManuallySelected ? 'Manual' : 'Auto AI'}
+                      </span>
+                    )}
                   </div>
                 </div>
-                <textarea
-                  id="dr-blocat"
-                  rows={4}
-                  required
-                  value={blocat}
-                  onChange={(e) => {
-                    setBlocat(e.target.value);
-                    if (errors.blocat) setErrors((prev) => ({ ...prev, blocat: undefined }));
-                  }}
-                  placeholder="Blocaje active (FSCA 47701, Trustpilot, clauze Anti-Martingale/Moonshot/Farming)..."
-                  className={textareaClass(Boolean(errors.blocat))}
-                />
+                <div className="relative mt-2">
+                  <textarea
+                    id="dr-blocat"
+                    rows={4}
+                    required
+                    value={blocat}
+                    onChange={(e) => {
+                      setBlocat(e.target.value);
+                      if (errors.blocat) setErrors((prev) => ({ ...prev, blocat: undefined }));
+                    }}
+                    placeholder="Blocaje active (FSCA 47701, Trustpilot, clauze Anti-Martingale/Moonshot/Farming)..."
+                    className={textareaClass(Boolean(errors.blocat))}
+                  />
+                  <VoiceMicButton
+                    fieldLabel="Ce este blocat"
+                    onTranscript={(text) => appendTranscript(setBlocat, 'blocat', text)}
+                    className="absolute top-2.5 right-2.5 z-10"
+                  />
+                </div>
                 {errors.blocat && (
                   <p className="mt-1 text-xs font-medium text-rose-500">{errors.blocat}</p>
                 )}
@@ -494,20 +612,27 @@ export default function DailyReportModule({
                 >
                   4. Ce urmează mâine <span className="text-rose-500">*</span>
                 </label>
-                <textarea
-                  id="dr-maine"
-                  rows={4}
-                  required
-                  value={urmeazaMaine}
-                  onChange={(e) => {
-                    setUrmeazaMaine(e.target.value);
-                    if (errors.urmeazaMaine) {
-                      setErrors((prev) => ({ ...prev, urmeazaMaine: undefined }));
-                    }
-                  }}
-                  placeholder="Prioritățile clare pentru următoarea zi lucrătoare..."
-                  className={textareaClass(Boolean(errors.urmeazaMaine))}
-                />
+                <div className="relative mt-2">
+                  <textarea
+                    id="dr-maine"
+                    rows={4}
+                    required
+                    value={urmeazaMaine}
+                    onChange={(e) => {
+                      setUrmeazaMaine(e.target.value);
+                      if (errors.urmeazaMaine) {
+                        setErrors((prev) => ({ ...prev, urmeazaMaine: undefined }));
+                      }
+                    }}
+                    placeholder="Prioritățile clare pentru următoarea zi lucrătoare..."
+                    className={textareaClass(Boolean(errors.urmeazaMaine))}
+                  />
+                  <VoiceMicButton
+                    fieldLabel="Ce urmează mâine"
+                    onTranscript={(text) => appendTranscript(setUrmeazaMaine, 'urmeazaMaine', text)}
+                    className="absolute top-2.5 right-2.5 z-10"
+                  />
+                </div>
                 {errors.urmeazaMaine && (
                   <p className="mt-1 text-xs font-medium text-rose-500">{errors.urmeazaMaine}</p>
                 )}
@@ -526,6 +651,11 @@ export default function DailyReportModule({
                     <CheckCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{successMessage}</span>
                   </motion.p>
+                )}
+                {riskAnalysisError && (
+                  <p role="alert" className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+                    {riskAnalysisError}
+                  </p>
                 )}
               </div>
 
@@ -552,10 +682,20 @@ export default function DailyReportModule({
 
                 <button
                   type="submit"
-                  className="inline-flex h-12 min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white shadow-lg shadow-blue-500/20 transition-all duration-200 hover:-translate-y-0.5 hover:bg-blue-500 hover:shadow-xl sm:w-auto cursor-pointer"
+                  disabled={isScoringRisk}
+                  className="inline-flex h-12 min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white shadow-lg shadow-blue-500/20 transition-all duration-200 hover:-translate-y-0.5 hover:bg-blue-500 hover:shadow-xl disabled:cursor-wait disabled:opacity-75 sm:w-auto cursor-pointer"
                 >
-                  <Send className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Publică raportul zilnic</span>
+                  {isScoringRisk ? (
+                    <>
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+                      <span>Analizez riscul (AI)...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Publică raportul zilnic</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>
@@ -689,6 +829,21 @@ export default function DailyReportModule({
                                 <span>{report.status}</span>
                               </span>
 
+                              {typeof report.riskScore === 'number' && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-xs font-bold tabular-nums ${
+                                    report.riskScore >= 7
+                                      ? 'border-rose-500/35 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                      : report.riskScore >= 4
+                                      ? 'border-amber-400/40 bg-amber-400/15 text-amber-800 dark:text-amber-300'
+                                      : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  }`}
+                                >
+                                  <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                  <span>Risk Score: {report.riskScore}/10</span>
+                                </span>
+                              )}
+
                               <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                                 {report.author}
                               </span>
@@ -768,11 +923,21 @@ export default function DailyReportModule({
                                     : 'text-slate-500 dark:text-slate-400'
                                 }`}
                               >
-                                Blocat / dependență ({report.department})
+                                Blocat / dependență ({report.department}
+                                {report.departmentAutoAssigned ? ' · sugerat AI' : ''})
                               </p>
                               <p className="mt-1.5 text-sm leading-relaxed text-slate-800 dark:text-slate-200">
                                 {report.blocat}
                               </p>
+                              {report.suggestedDepartment &&
+                                report.suggestedDepartment !== report.department && (
+                                  <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 dark:text-blue-300">
+                                    <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                    <span>
+                                      AI a sugerat departamentul: <strong>{report.suggestedDepartment}</strong>
+                                    </span>
+                                  </p>
+                                )}
                             </div>
 
                             <div className="rounded-xl bg-blue-500/8 p-4 dark:bg-blue-500/10">

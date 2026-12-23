@@ -481,11 +481,15 @@ export default function Plan90Dashboard({
 
   const handleAddInlineReport = (newReport) => {
     setReports((prev) => [newReport, ...prev]);
+    const riskSuffix =
+      typeof newReport.riskScore === 'number'
+        ? ` · Risk Score AI: ${newReport.riskScore}/10`
+        : '';
     appendAudit(
       'Raport creat',
       newReport.stageId,
       newReport.author,
-      `Depus raport zilnic (${newReport.status} · dependență ${newReport.department}) pentru ${newReport.displayDate}.`,
+      `Depus raport zilnic (${newReport.status} · dependență ${newReport.department}${riskSuffix}) pentru ${newReport.displayDate}.`,
       newReport.status === 'Blocked' ? 'Critic' : 'Validare'
     );
   };
@@ -1621,6 +1625,7 @@ export default function Plan90Dashboard({
                     currentDay={`Ziua ${elapsedTotal > 0 ? elapsedTotal : 1} · ${
                       currentWorkingDay ? currentWorkingDay.displayDate : PLAN_META.displayStart
                     }`}
+                    onProposeAuditNote={setAuditDraft}
                   />
                 </div>
               </div>

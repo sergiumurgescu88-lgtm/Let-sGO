@@ -5,7 +5,8 @@ export type HermesSubAgentId =
   | 'risk-rule-watcher'
   | 'doc-auditor'
   | 'daily-reporter'
-  | 'gate-tracker';
+  | 'gate-tracker'
+  | 'market-researcher';
 
 export type HermesResultTone = 'ok' | 'warning' | 'critical' | 'info';
 
@@ -19,6 +20,7 @@ export interface HermesSubAgentConfig {
   weekdaysOnly: boolean;
   endpoints: string[];
   databaseCalls: string[];
+  watchQueries?: string[];
   targetModule: string;
   outputPolicy: 'PROPOSE_ONLY' | 'DRAFT_ONLY' | 'ALERT_ONLY';
   escalateTo: string;
@@ -206,6 +208,34 @@ export const HERMES_BLUEPRINT: HermesBlueprint = {
       promptDirective:
         'Verifică ritmul raportărilor zilnice pe cele 3 etape și semnalează deciziile de gate care necesită confirmare din partea lui Ionuț / Legal.',
     },
+    {
+      id: 'market-researcher',
+      name: 'Market Researcher',
+      responsibility:
+        'Caută săptămânal pe Google semnale publice relevante (recenzii noi Trustpilot, actualizări FSCA 47701, modificări T&C FundingPips) și propune note de audit cu sursă și rezumat pentru validarea lui Sergiu.',
+      cronExpression: '0 10 * * 1',
+      scheduleLabel: 'În fiecare Luni · 10:00',
+      nextRunSample: 'Luni · 28.12.2026 · 10:00',
+      weekdaysOnly: true,
+      endpoints: ['POST /api/market-research-search', 'POST /api/audit-severity'],
+      databaseCalls: ['addAuditEntry(entry)'],
+      watchQueries: [
+        'G4 Markets Trustpilot review nou',
+        'FSCA 47701 update',
+        'FundingPips T&C changes',
+      ],
+      targetModule: 'HermesRiskWidget + AuditJournal',
+      outputPolicy: 'PROPOSE_ONLY',
+      escalateTo: 'Sergiu (validare) → Ionuț / Legal',
+      defaultEnabled: true,
+      simulatedLastRun: {
+        timestamp: '21.12.2026 · 10:00',
+        result: 'Pregătit pentru căutare Google (3 termeni monitorizați)',
+        tone: 'info',
+      },
+      promptDirective:
+        'Rulează căutare Google (Search Grounding cu gemini-helium) pentru termenii monitorizați, sintetizează doar fapte verificabile cu linkuri citate și propune o notă în Jurnalul de Audit care necesită validarea explicită a lui Sergiu.',
+    },
   ],
 };
 
@@ -248,6 +278,12 @@ export function serializeBlueprintYaml(): string {
       '    databaseCalls:',
       ...agent.databaseCalls.map((fn) => `      - "${fn}"`)
     );
+    if (agent.watchQueries && agent.watchQueries.length > 0) {
+      lines.push(
+        '    watchQueries:',
+        ...agent.watchQueries.map((q) => `      - "${q}"`)
+      );
+    }
   }
 
   return lines.join('\n');
