@@ -24,8 +24,12 @@ import {
   getWeekdayRo,
   inferStageIdFromDate,
 } from '../data/planG4';
+import {
+  deleteReport,
+  getAllReportsSync,
+  saveReport,
+} from '../services/g4Database';
 
-const STORAGE_KEY = 'g4_amx_reports_v2';
 const MANAGEMENT_RECIPIENTS = 'adi@g4trade.online, ionut@g4trade.online';
 
 const SPRING_TRANSITION = {
@@ -53,17 +57,6 @@ function getStatusBadgeStyles(status) {
       'bg-emerald-500/12 text-emerald-700 border border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/35',
     Icon: CheckCircle,
   };
-}
-
-function loadStandaloneReports() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
 }
 
 function buildManagementEmail(report) {
@@ -111,17 +104,8 @@ export default function DailyReportModule({
   onEmailGenerated,
 }) {
   const isControlled = Array.isArray(externalReports);
-  const [internalReports, setInternalReports] = useState(loadStandaloneReports);
+  const [internalReports, setInternalReports] = useState(getAllReportsSync);
   const reports = isControlled ? externalReports : internalReports;
-
-  useEffect(() => {
-    if (isControlled) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(internalReports));
-    } catch {
-      // Ignore storage quota/availability errors
-    }
-  }, [internalReports, isControlled]);
 
   const defaultToday = useMemo(() => {
     const iso = getTodayIso();
@@ -262,6 +246,7 @@ export default function DailyReportModule({
       if (typeof onReportAdded === 'function') onReportAdded(newReport);
     } else {
       setInternalReports((prev) => [newReport, ...prev]);
+      saveReport(newReport).catch(() => {});
       if (typeof onReportAdded === 'function') onReportAdded(newReport);
     }
 
@@ -280,6 +265,7 @@ export default function DailyReportModule({
       if (typeof onReportDeleted === 'function') onReportDeleted(report);
     } else {
       setInternalReports((prev) => prev.filter((item) => item.id !== report.id));
+      deleteReport(report.id).catch(() => {});
       if (typeof onReportDeleted === 'function') onReportDeleted(report);
     }
   };

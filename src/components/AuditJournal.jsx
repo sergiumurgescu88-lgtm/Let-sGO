@@ -8,16 +8,21 @@ import {
   FileJson,
   Filter,
   Info,
+  Loader2,
   Search,
   Send,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { AUDIT_SEVERITIES, formatTimestampRo } from '../data/planG4';
-
-const STORAGE_KEY = 'g4_amx_audit_journal_v1';
+import {
+  addAuditEntry,
+  deleteAuditEntry,
+  getAuditEntriesSync,
+} from '../services/g4Database';
 
 const AUDIT_AUTHORS = ['Sergiu', 'Ionuț', 'Legal', 'IT'];
 
@@ -47,17 +52,6 @@ const SPRING_TRANSITION = {
 
 const CONTROL_CLASS =
   'mt-1.5 h-12 min-h-[48px] w-full rounded-xl border border-slate-200/90 bg-white/80 px-3 text-base font-medium text-slate-900 transition-all duration-200 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 md:text-sm dark:border-slate-700/70 dark:bg-slate-950/60 dark:text-slate-100 dark:focus:bg-slate-950';
-
-function loadStandaloneEntries() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
 
 function getStatusBadgeMeta(severity) {
   switch (severity) {
@@ -133,19 +127,11 @@ export default function AuditJournal({
   onExportSnapshotJson,
   onImportSnapshotFile,
   importFeedback = '',
+  prefillDraft = null,
 }) {
   const isControlled = Array.isArray(externalEntries);
-  const [internalEntries, setInternalEntries] = useState(loadStandaloneEntries);
+  const [internalEntries, setInternalEntries] = useState(getAuditEntriesSync);
   const entries = isControlled ? externalEntries : internalEntries;
-
-  useEffect(() => {
-    if (isControlled) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(internalEntries));
-    } catch {
-      // Ignore storage quota/availability errors
-    }
-  }, [internalEntries, isControlled]);
 
   const [autor, setAutor] = useState(AUDIT_AUTHORS[0]);
   const [stageId, setStageId] = useState('1');
@@ -155,14 +141,24 @@ export default function AuditJournal({
   const [successMessage, setSuccessMessage] = useState('');
   const [exportedId, setExportedId] = useState(null);
 
+  const [aiSuggestion, setAiSuggestion] = useState(null);
+  const [isAnalyzingSeverity, setIsAnalyzingSeverity] = useState(false);
+  const [aiAnalysisError, setAiAnalysisError] = useState('');
+  const [appliedSuggestionKey, setAppliedSuggestionKey] = useState('');
+
   const [stageFilter, setStageFilter] = useState('Toate');
   const [actionFilter, setActionFilter] = useState('Toate');
   const [statusFilter, setStatusFilter] = useState('Toate');
   const [searchQuery, setSearchQuery] = useState('');
 
   const fileInputRef = useRef(null);
+  const formSectionRef = useRef(null);
+  const observationRef = useRef(null);
   const feedbackTimerRef = useRef(null);
   const exportTimerRef = useRef(null);
+  const lastAnalyzedRef = useRef('');
+  const analysisReqIdRef = useRef(0);
+  const lastPrefillIdRef = useRef(null);
 
   useEffect(() => {
     return () => {
@@ -170,6 +166,95 @@ export default function AuditJournal({
       if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!prefillDraft || !prefillDraft.id || prefillDraft.id === lastPrefillIdRef.current) {
+      return;
+    }
+    lastPrefillIdRef.current = prefillDraft.id;
+    if (typeof prefillDraft.observatie === 'string') {
+      setObservatie(prefillDraft.observatie);
+      lastAnalyzedRef.current = prefillDraft.observatie.trim();
+    }
+    if (prefillDraft.severitate && AUDIT_SEVERITIES.includes(prefillDraft.severitate)) {
+      setSeveritate(prefillDraft.severitate);
+      setAiSuggestion({
+        severity: prefillDraft.severitate,
+        confidence: null,
+        textSnapshot: (prefillDraft.observatie || '').trim(),
+      });
+      setAppliedSuggestionKey(
+        `${(prefillDraft.observatie || '').trim()}::${prefillDraft.severitate}`
+      );
+    }
+    if (prefillDraft.stageId) {
+      setStageId(String(prefillDraft.stageId));
+    }
+    setError('');
+    setAiAnalysisError('');
+    formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => observationRef.current?.focus(), 250);
+  }, [prefillDraft]);
+
+  const analyzeObservationSeverity = async (rawText) => {
+    const trimmed = rawText.trim();
+    if (trimmed.length < 4) {
+      setAiSuggestion(null);
+      setAiAnalysisError('');
+      lastAnalyzedRef.current = '';
+      return;
+    }
+
+    if (trimmed === lastAnalyzedRef.current) return;
+
+    const reqId = analysisReqIdRef.current + 1;
+    analysisReqIdRef.current = reqId;
+    setIsAnalyzingSeverity(true);
+    setAiAnalysisError('');
+
+    try {
+      const response = await fetch('/api/audit-severity', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: trimmed }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (analysisReqIdRef.current !== reqId) return;
+
+      if (!response.ok || !data.severity) {
+        throw new Error(
+          data.error || 'Nu am putut analiza severitatea acum.'
+        );
+      }
+
+      lastAnalyzedRef.current = trimmed;
+      setAiSuggestion({
+        severity: data.severity,
+        confidence:
+          typeof data.confidence === 'number' ? data.confidence : null,
+        textSnapshot: trimmed,
+      });
+    } catch (err) {
+      if (analysisReqIdRef.current !== reqId) return;
+      setAiSuggestion(null);
+      setAiAnalysisError(
+        err instanceof Error
+          ? err.message
+          : 'Eroare la clasificarea severității.'
+      );
+    } finally {
+      if (analysisReqIdRef.current === reqId) {
+        setIsAnalyzingSeverity(false);
+      }
+    }
+  };
+
+  const handleApplySuggestion = () => {
+    if (!aiSuggestion) return;
+    setSeveritate(aiSuggestion.severity);
+    setAppliedSuggestionKey(`${aiSuggestion.textSnapshot}::${aiSuggestion.severity}`);
+  };
 
   const sortedEntries = useMemo(() => {
     return [...entries].sort((a, b) =>
@@ -227,10 +312,17 @@ export default function AuditJournal({
       if (typeof onAddEntry === 'function') onAddEntry(newEntry);
     } else {
       setInternalEntries((prev) => [newEntry, ...prev]);
+      addAuditEntry(newEntry).catch(() => {});
       if (typeof onAddEntry === 'function') onAddEntry(newEntry);
     }
 
     setObservatie('');
+    setAiSuggestion(null);
+    setAiAnalysisError('');
+    setAppliedSuggestionKey('');
+    lastAnalyzedRef.current = '';
+    analysisReqIdRef.current += 1;
+    setIsAnalyzingSeverity(false);
     setError('');
     setSuccessMessage(`Nota (${autor} · Etapa ${stageId}) a fost înregistrată.`);
     if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
@@ -242,6 +334,7 @@ export default function AuditJournal({
       if (typeof onDeleteEntry === 'function') onDeleteEntry(entry);
     } else {
       setInternalEntries((prev) => prev.filter((item) => item.id !== entry.id));
+      deleteAuditEntry(entry.id).catch(() => {});
       if (typeof onDeleteEntry === 'function') onDeleteEntry(entry);
     }
   };
@@ -294,10 +387,11 @@ export default function AuditJournal({
       <div className="flex flex-col gap-6 md:gap-8">
         {/* Form Card — Antigravitational Glassmorphism */}
         <motion.section
+          ref={formSectionRef}
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={SPRING_TRANSITION}
-          className="rounded-2xl border border-white/20 bg-white/70 p-4 shadow-xl shadow-blue-500/5 ring-1 ring-slate-900/5 backdrop-blur-xl transition-all duration-300 dark:border-slate-700/50 dark:bg-slate-900/70 dark:ring-white/5 md:p-8"
+          className="scroll-mt-24 rounded-2xl border border-white/20 bg-white/70 p-4 shadow-xl shadow-blue-500/5 ring-1 ring-slate-900/5 backdrop-blur-xl transition-all duration-300 dark:border-slate-700/50 dark:bg-slate-900/70 dark:ring-white/5 md:p-8"
         >
           <div className="flex flex-col gap-4 border-b border-slate-200/70 pb-5 dark:border-slate-700/50 md:flex-row md:items-start md:justify-between">
             <div>
@@ -404,13 +498,83 @@ export default function AuditJournal({
             </div>
 
             <div>
-              <label
-                htmlFor="aj-observation"
-                className="block text-sm font-medium text-slate-800 dark:text-slate-200"
-              >
-                Observație de audit <span className="text-rose-500">*</span>
-              </label>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <label
+                  htmlFor="aj-observation"
+                  className="block text-sm font-medium text-slate-800 dark:text-slate-200"
+                >
+                  Observație de audit <span className="text-rose-500">*</span>
+                </label>
+
+                <AnimatePresence mode="wait">
+                  {isAnalyzingSeverity && (
+                    <motion.div
+                      key="ai-analyzing"
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      className="inline-flex items-center gap-1.5 self-start rounded-xl border border-blue-500/20 bg-blue-500/10 px-3 py-1.5 text-xs font-medium text-blue-700 backdrop-blur-md sm:self-auto dark:border-blue-400/25 dark:bg-blue-500/15 dark:text-blue-300"
+                    >
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      <span>Analizez severitatea...</span>
+                    </motion.div>
+                  )}
+
+                  {!isAnalyzingSeverity && aiSuggestion && (() => {
+                    const suggestedMeta = getStatusBadgeMeta(aiSuggestion.severity);
+                    const isApplied =
+                      severitate === aiSuggestion.severity &&
+                      appliedSuggestionKey ===
+                        `${aiSuggestion.textSnapshot}::${aiSuggestion.severity}`;
+                    const confidencePct =
+                      typeof aiSuggestion.confidence === 'number'
+                        ? Math.round(aiSuggestion.confidence * 100)
+                        : null;
+
+                    return (
+                      <motion.div
+                        key={`ai-suggestion-${aiSuggestion.severity}`}
+                        initial={{ opacity: 0, scale: 0.96, y: 4 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.96 }}
+                        transition={SPRING_TRANSITION}
+                        className={`inline-flex flex-wrap items-center gap-2 self-start rounded-xl px-2.5 py-1.5 text-xs font-medium backdrop-blur-md sm:self-auto ${suggestedMeta.wrapper}`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>
+                            🤖 AI Sugerează:{' '}
+                            <strong className="font-semibold">
+                              {aiSuggestion.severity}
+                            </strong>
+                            {confidencePct !== null && (
+                              <span className="ml-1 font-mono text-[11px] opacity-80 tabular-nums">
+                                ({confidencePct}%)
+                              </span>
+                            )}
+                          </span>
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={handleApplySuggestion}
+                          disabled={isApplied}
+                          className={`inline-flex min-h-[34px] cursor-pointer items-center justify-center rounded-lg px-2.5 text-xs font-semibold transition-all duration-200 md:min-h-[28px] ${
+                            isApplied
+                              ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-white/90 text-slate-900 shadow-sm hover:bg-white dark:bg-slate-900/90 dark:text-slate-100 dark:hover:bg-slate-950'
+                          }`}
+                        >
+                          {isApplied ? 'Aplicat' : 'Aplică'}
+                        </button>
+                      </motion.div>
+                    );
+                  })()}
+                </AnimatePresence>
+              </div>
+
               <textarea
+                ref={observationRef}
                 id="aj-observation"
                 rows={4}
                 required
@@ -418,7 +582,9 @@ export default function AuditJournal({
                 onChange={(e) => {
                   setObservatie(e.target.value);
                   if (error) setError('');
+                  if (aiAnalysisError) setAiAnalysisError('');
                 }}
+                onBlur={(e) => analyzeObservationSeverity(e.target.value)}
                 placeholder="Constatare, verificare sau recomandare..."
                 className={`mt-2 w-full resize-none rounded-xl border bg-white/80 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 transition-all duration-200 focus:bg-white focus:outline-none focus:ring-2 md:text-sm dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950 ${
                   error
@@ -429,6 +595,11 @@ export default function AuditJournal({
               {error && (
                 <p role="alert" className="mt-1.5 text-xs font-medium text-rose-500">
                   {error}
+                </p>
+              )}
+              {!error && aiAnalysisError && (
+                <p role="alert" className="mt-1.5 text-xs text-rose-600 dark:text-rose-400">
+                  {aiAnalysisError}
                 </p>
               )}
             </div>

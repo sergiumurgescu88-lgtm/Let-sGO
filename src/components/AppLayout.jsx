@@ -10,6 +10,7 @@ import {
   Sun,
 } from 'lucide-react';
 import Plan90Dashboard from './Plan90Dashboard';
+import G4AiAssistant from './G4AiAssistant';
 
 const THEME_STORAGE_KEY = 'g4_amx_theme';
 
@@ -216,6 +217,9 @@ export default function AppLayout() {
             })}
           </div>
         </nav>
+
+        {/* Floating AI Assistant — positioned above mobile bottom nav bar */}
+        <G4AiAssistant activeTab={activeTab} />
       </div>
     </MotionConfig>
   );

@@ -41,6 +41,7 @@ import {
 import AuditJournal from './AuditJournal';
 import { ComplianceMatrix90 } from './ComplianceMatrix90';
 import DailyReportModule from './DailyReportModule';
+import DocumentAnalyzer from './DocumentAnalyzer';
 import HermesRiskWidget from './HermesRiskWidget';
 import { ReportModal } from './ReportModal';
 
@@ -209,8 +210,9 @@ export default function Plan90Dashboard({
   const [stageSort, setStageSort] = useState({ key: 'id', direction: 'asc' });
   const [expandedStageId, setExpandedStageId] = useState(2);
 
-  // Snapshot import feedback passed to AuditJournal
+  // Snapshot import feedback & document-to-audit draft passed to AuditJournal
   const [importFeedback, setImportFeedback] = useState('');
+  const [auditDraft, setAuditDraft] = useState(null);
 
   // Report modal state
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -1593,7 +1595,8 @@ export default function Plan90Dashboard({
 
           {activeTab === 'audit' && (
             <div className="flex flex-col gap-6 md:grid md:grid-cols-12 md:items-start">
-              <div className="md:col-span-7">
+              <div className="flex flex-col gap-6 md:col-span-7">
+                <DocumentAnalyzer onConvertToAuditNote={setAuditDraft} />
                 <AuditJournal
                   entries={auditEntries}
                   onAddEntry={handleAddAuditEntry}
@@ -1602,6 +1605,7 @@ export default function Plan90Dashboard({
                   onExportSnapshotJson={handleExportSnapshotJson}
                   onImportSnapshotFile={handleImportSnapshotFile}
                   importFeedback={importFeedback}
+                  prefillDraft={auditDraft}
                 />
               </div>
 
