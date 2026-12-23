@@ -38,10 +38,15 @@ const AUDIT_ACTION_FILTERS = [
   'Import snapshot',
 ];
 
-const FADE_SLIDE_TRANSITION = {
-  duration: 0.3,
-  ease: [0.16, 1, 0.3, 1],
+const SPRING_TRANSITION = {
+  type: 'spring',
+  stiffness: 350,
+  damping: 28,
+  mass: 0.85,
 };
+
+const CONTROL_CLASS =
+  'mt-1.5 h-12 min-h-[48px] w-full rounded-xl border border-slate-200/90 bg-white/80 px-3 text-base font-medium text-slate-900 transition-all duration-200 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 md:text-sm dark:border-slate-700/70 dark:bg-slate-950/60 dark:text-slate-100 dark:focus:bg-slate-950';
 
 function loadStandaloneEntries() {
   try {
@@ -60,32 +65,32 @@ function getStatusBadgeMeta(severity) {
       return {
         label: 'Critic',
         wrapper:
-          'bg-rose-50 text-rose-700 border border-rose-200/80 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70',
-        cardTint: 'bg-rose-50/55 dark:bg-rose-950/20',
+          'bg-rose-500/12 text-rose-600 border border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-400 dark:border-rose-500/35',
+        cardTint: 'bg-rose-500/8 dark:bg-rose-500/12',
         Icon: ShieldAlert,
       };
     case 'Atenție':
       return {
         label: 'Atenție',
         wrapper:
-          'bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70',
-        cardTint: 'bg-amber-50/50 dark:bg-amber-950/20',
+          'bg-amber-400/15 text-amber-700 border border-amber-400/35 dark:bg-amber-400/15 dark:text-amber-300 dark:border-amber-400/30',
+        cardTint: 'bg-amber-400/10 dark:bg-amber-400/10',
         Icon: AlertTriangle,
       };
     case 'Validare':
       return {
         label: 'Validare',
         wrapper:
-          'bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70',
-        cardTint: 'bg-emerald-50/50 dark:bg-emerald-950/20',
+          'bg-emerald-500/12 text-emerald-700 border border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400 dark:border-emerald-500/35',
+        cardTint: 'bg-emerald-500/8 dark:bg-emerald-500/10',
         Icon: CheckCircle,
       };
     default:
       return {
         label: 'Info',
         wrapper:
-          'bg-blue-50 text-blue-700 border border-blue-200/80 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800/70',
-        cardTint: 'bg-slate-50/80 dark:bg-slate-950/50',
+          'bg-blue-500/12 text-blue-700 border border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-400 dark:border-blue-500/35',
+        cardTint: 'bg-slate-500/5 dark:bg-slate-950/45',
         Icon: Info,
       };
   }
@@ -287,16 +292,16 @@ export default function AuditJournal({
   return (
     <MotionConfig reducedMotion="user">
       <div className="flex flex-col gap-6 md:gap-8">
-        {/* Form Card — Mobile-First */}
+        {/* Form Card — Antigravitational Glassmorphism */}
         <motion.section
-          initial={{ opacity: 0, y: 12 }}
+          initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={FADE_SLIDE_TRANSITION}
-          className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/80 md:p-8"
+          transition={SPRING_TRANSITION}
+          className="rounded-2xl border border-white/20 bg-white/70 p-4 shadow-xl shadow-blue-500/5 ring-1 ring-slate-900/5 backdrop-blur-xl transition-all duration-300 dark:border-slate-700/50 dark:bg-slate-900/70 dark:ring-white/5 md:p-8"
         >
-          <div className="flex flex-col gap-4 border-b border-slate-200/80 pb-5 dark:border-slate-800/80 md:flex-row md:items-start md:justify-between">
+          <div className="flex flex-col gap-4 border-b border-slate-200/70 pb-5 dark:border-slate-700/50 md:flex-row md:items-start md:justify-between">
             <div>
-              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 dark:text-blue-400">
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 dark:text-blue-400">
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>g4trade.online · Jurnal de Audit</span>
               </p>
@@ -315,17 +320,17 @@ export default function AuditJournal({
                   {stats.total}
                 </p>
               </div>
-              <div className="h-8 w-px bg-slate-200 dark:bg-slate-800" aria-hidden="true" />
+              <div className="h-8 w-px bg-slate-200/80 dark:bg-slate-700/60" aria-hidden="true" />
               <div>
-                <p className="text-emerald-700 dark:text-emerald-400">Validări</p>
-                <p className="mt-0.5 font-mono text-lg font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                <p className="text-emerald-600 dark:text-emerald-400">Validări</p>
+                <p className="mt-0.5 font-mono text-lg font-semibold text-emerald-600 tabular-nums dark:text-emerald-400">
                   {stats.validari}
                 </p>
               </div>
-              <div className="h-8 w-px bg-slate-200 dark:bg-slate-800" aria-hidden="true" />
+              <div className="h-8 w-px bg-slate-200/80 dark:bg-slate-700/60" aria-hidden="true" />
               <div>
-                <p className="text-rose-700 dark:text-rose-400">Alerte</p>
-                <p className="mt-0.5 font-mono text-lg font-semibold text-rose-700 tabular-nums dark:text-rose-400">
+                <p className="text-rose-600 dark:text-rose-400">Alerte</p>
+                <p className="mt-0.5 font-mono text-lg font-semibold text-rose-600 tabular-nums dark:text-rose-400">
                   {stats.alerte}
                 </p>
               </div>
@@ -345,7 +350,7 @@ export default function AuditJournal({
                   id="aj-author"
                   value={autor}
                   onChange={(e) => setAutor(e.target.value)}
-                  className="mt-1.5 h-12 min-h-[48px] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-base font-medium text-slate-900 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15 md:text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  className={CONTROL_CLASS}
                 >
                   {AUDIT_AUTHORS.map((name) => (
                     <option key={name} value={name}>
@@ -366,7 +371,7 @@ export default function AuditJournal({
                   id="aj-stage"
                   value={stageId}
                   onChange={(e) => setStageId(e.target.value)}
-                  className="mt-1.5 h-12 min-h-[48px] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-base font-medium text-slate-900 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15 md:text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  className={CONTROL_CLASS}
                 >
                   {AUDIT_STAGES.map((stage) => (
                     <option key={stage.value} value={stage.value}>
@@ -387,7 +392,7 @@ export default function AuditJournal({
                   id="aj-severity"
                   value={severitate}
                   onChange={(e) => setSeveritate(e.target.value)}
-                  className="mt-1.5 h-12 min-h-[48px] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-base font-medium text-slate-900 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15 md:text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  className={CONTROL_CLASS}
                 >
                   {AUDIT_SEVERITIES.map((sev) => (
                     <option key={sev} value={sev}>
@@ -415,41 +420,40 @@ export default function AuditJournal({
                   if (error) setError('');
                 }}
                 placeholder="Constatare, verificare sau recomandare..."
-                className={`mt-2 w-full resize-none rounded-xl border bg-slate-50/60 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:outline-none focus:ring-2 md:text-sm dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 ${
+                className={`mt-2 w-full resize-none rounded-xl border bg-white/80 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 transition-all duration-200 focus:bg-white focus:outline-none focus:ring-2 md:text-sm dark:bg-slate-950/60 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950 ${
                   error
-                    ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20'
-                    : 'border-slate-200 focus:border-blue-500 focus:ring-blue-500/15 dark:border-slate-700'
+                    ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20'
+                    : 'border-slate-200/90 focus:border-blue-500 focus:ring-blue-500/20 dark:border-slate-700/70'
                 }`}
               />
               {error && (
-                <p
-                  role="alert"
-                  className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400"
-                >
+                <p role="alert" className="mt-1.5 text-xs font-medium text-rose-500">
                   {error}
                 </p>
               )}
             </div>
 
-            <div className="flex flex-col gap-3 border-t border-slate-200/80 pt-5 dark:border-slate-800/80 md:flex-row md:items-center md:justify-between">
+            <div className="flex flex-col gap-3 border-t border-slate-200/70 pt-5 dark:border-slate-700/50 md:flex-row md:items-center md:justify-between">
               <div className="min-h-5">
                 {successMessage && (
-                  <p
+                  <motion.p
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
                     role="status"
-                    className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400"
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400"
                   >
                     <CheckCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{successMessage}</span>
-                  </p>
+                  </motion.p>
                 )}
               </div>
 
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
                 {typeof onExportSnapshotJson === 'function' && (
                   <button
                     type="button"
                     onClick={onExportSnapshotJson}
-                    className="inline-flex h-12 min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 md:text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    className="inline-flex h-12 min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-200/80 bg-white/80 px-4 text-sm font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white hover:shadow-md md:text-xs dark:border-slate-700/70 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     <FileJson className="h-4 w-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
                     <span>Export JSON</span>
@@ -461,7 +465,7 @@ export default function AuditJournal({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex h-12 min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 md:text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                      className="inline-flex h-12 min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-200/80 bg-white/80 px-4 text-sm font-semibold text-slate-700 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white hover:shadow-md md:text-xs dark:border-slate-700/70 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                     >
                       <Upload className="h-4 w-4 text-slate-500" aria-hidden="true" />
                       <span>Import JSON</span>
@@ -478,7 +482,7 @@ export default function AuditJournal({
 
                 <button
                   type="submit"
-                  className="inline-flex h-12 min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 sm:w-auto cursor-pointer"
+                  className="inline-flex h-12 min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white shadow-lg shadow-blue-500/20 transition-all duration-200 hover:-translate-y-0.5 hover:bg-blue-500 hover:shadow-xl sm:w-auto cursor-pointer"
                 >
                   <Send className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Înregistrează nota</span>
@@ -494,7 +498,7 @@ export default function AuditJournal({
           </form>
         </motion.section>
 
-        {/* Historical Feed — Reverse Chronological */}
+        {/* Historical Feed — Reverse Chronological with Staggered Spring Cascade */}
         <section className="flex flex-col gap-5">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div>
@@ -517,7 +521,7 @@ export default function AuditJournal({
                     value={stageFilter}
                     onChange={(e) => setStageFilter(e.target.value)}
                     aria-label="Filtrează jurnalul după etapă"
-                    className="h-12 min-h-[48px] w-full rounded-xl border border-slate-200 bg-white pr-3 pl-8 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none md:h-10 md:min-h-[40px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                    className="h-12 min-h-[48px] w-full rounded-xl border border-slate-200/80 bg-white/75 pr-3 pl-8 text-xs font-medium text-slate-700 backdrop-blur-md transition-all duration-200 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 md:h-10 md:min-h-[40px] dark:border-slate-700/60 dark:bg-slate-900/75 dark:text-slate-200"
                   >
                     <option value="Toate">Toate etapele</option>
                     {AUDIT_STAGES.map((stage) => (
@@ -532,7 +536,7 @@ export default function AuditJournal({
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
                   aria-label="Filtrează jurnalul după status"
-                  className="h-12 min-h-[48px] w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none md:h-10 md:min-h-[40px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  className="h-12 min-h-[48px] w-full rounded-xl border border-slate-200/80 bg-white/75 px-3 text-xs font-medium text-slate-700 backdrop-blur-md transition-all duration-200 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 md:h-10 md:min-h-[40px] dark:border-slate-700/60 dark:bg-slate-900/75 dark:text-slate-200"
                 >
                   <option value="Toate">Toate statusurile</option>
                   {AUDIT_SEVERITIES.map((sev) => (
@@ -548,7 +552,7 @@ export default function AuditJournal({
                   value={actionFilter}
                   onChange={(e) => setActionFilter(e.target.value)}
                   aria-label="Filtrează jurnalul după acțiune"
-                  className="h-12 min-h-[48px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none sm:flex-none md:h-10 md:min-h-[40px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  className="h-12 min-h-[48px] flex-1 rounded-xl border border-slate-200/80 bg-white/75 px-3 text-xs font-medium text-slate-700 backdrop-blur-md transition-all duration-200 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 sm:flex-none md:h-10 md:min-h-[40px] dark:border-slate-700/60 dark:bg-slate-900/75 dark:text-slate-200"
                 >
                   {AUDIT_ACTION_FILTERS.map((act) => (
                     <option key={act} value={act}>
@@ -561,7 +565,7 @@ export default function AuditJournal({
                   type="button"
                   disabled={entries.length === 0}
                   onClick={handleExportAllCsv}
-                  className="inline-flex h-12 min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 whitespace-nowrap hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 md:h-10 md:min-h-[40px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                  className="inline-flex h-12 min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/75 px-3 text-xs font-medium text-slate-700 backdrop-blur-md whitespace-nowrap transition-all duration-200 hover:bg-white disabled:cursor-not-allowed disabled:opacity-45 md:h-10 md:min-h-[40px] dark:border-slate-700/60 dark:bg-slate-900/75 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>CSV</span>
@@ -579,14 +583,14 @@ export default function AuditJournal({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Caută în jurnal..."
                   aria-label="Caută în jurnalul de audit"
-                  className="h-12 min-h-[48px] w-full rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none sm:w-44 md:h-10 md:min-h-[40px] md:text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+                  className="h-12 min-h-[48px] w-full rounded-xl border border-slate-200/80 bg-white/75 pr-3 pl-9 text-base text-slate-900 placeholder:text-slate-400 backdrop-blur-md transition-all duration-200 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 sm:w-44 md:h-10 md:min-h-[40px] md:text-xs dark:border-slate-700/60 dark:bg-slate-900/75 dark:text-slate-100 dark:placeholder:text-slate-500"
                 />
               </div>
             </div>
           </div>
 
           {entries.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200/80 bg-white/90 px-6 py-16 text-center shadow-sm dark:border-slate-800/80 dark:bg-slate-900/65">
+            <div className="rounded-2xl border border-white/20 bg-white/70 px-6 py-16 text-center shadow-xl shadow-blue-500/5 ring-1 ring-slate-900/5 backdrop-blur-xl dark:border-slate-700/50 dark:bg-slate-900/70">
               <p className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 Jurnalul de audit este gol
               </p>
@@ -595,7 +599,7 @@ export default function AuditJournal({
               </p>
             </div>
           ) : filteredEntries.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200/80 bg-white/90 px-6 py-14 text-center shadow-sm dark:border-slate-800/80 dark:bg-slate-900/65">
+            <div className="rounded-2xl border border-white/20 bg-white/70 px-6 py-14 text-center shadow-xl shadow-blue-500/5 ring-1 ring-slate-900/5 backdrop-blur-xl dark:border-slate-700/50 dark:bg-slate-900/70">
               <p className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
                 Nicio notă nu corespunde filtrelor selectate
               </p>
@@ -608,7 +612,7 @@ export default function AuditJournal({
                     setActionFilter('Toate');
                     setSearchQuery('');
                   }}
-                  className="mt-4 h-12 min-h-[48px] rounded-xl border border-slate-200 bg-white px-5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 cursor-pointer"
+                  className="mt-4 h-12 min-h-[48px] rounded-xl border border-slate-200 bg-white/80 px-5 text-sm font-medium text-slate-700 hover:bg-white dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-200 cursor-pointer"
                 >
                   Resetează filtrele
                 </button>
@@ -617,7 +621,7 @@ export default function AuditJournal({
           ) : (
             <div className="flex flex-col gap-4">
               <AnimatePresence initial={false} mode="popLayout">
-                {filteredEntries.map((entry) => {
+                {filteredEntries.map((entry, index) => {
                   const badge = getStatusBadgeMeta(entry.severitate);
                   const BadgeIcon = badge.Icon;
                   const stageLabel = entry.stageId ? `Etapa ${entry.stageId}` : 'General';
@@ -627,13 +631,16 @@ export default function AuditJournal({
                     <motion.article
                       key={entry.id}
                       layout
-                      initial={{ opacity: 0, y: 14 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -10 }}
-                      transition={FADE_SLIDE_TRANSITION}
-                      className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm transition-shadow hover:shadow-md dark:border-slate-800/80 dark:bg-slate-900/80 md:p-6"
+                      initial={{ opacity: 0, y: 18, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -12, scale: 0.97 }}
+                      transition={{
+                        ...SPRING_TRANSITION,
+                        delay: Math.min(index * 0.05, 0.35),
+                      }}
+                      className="rounded-2xl border border-white/20 bg-white/70 p-4 shadow-xl shadow-blue-500/5 ring-1 ring-slate-900/5 backdrop-blur-xl transition-all duration-300 hover:-translate-y-0.5 hover:shadow-2xl dark:border-slate-700/50 dark:bg-slate-900/70 dark:ring-white/5 md:p-6"
                     >
-                      <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-slate-800/80 md:flex-row md:items-center md:justify-between">
+                      <div className="flex flex-col gap-3 border-b border-slate-200/60 pb-4 dark:border-slate-700/50 md:flex-row md:items-center md:justify-between">
                         <div className="flex flex-wrap items-center gap-2.5">
                           <span
                             className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold ${badge.wrapper}`}
@@ -660,15 +667,15 @@ export default function AuditJournal({
                           <button
                             type="button"
                             onClick={() => handleExportSingle(entry)}
-                            className="inline-flex h-12 min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 whitespace-nowrap hover:bg-slate-50 md:h-9 md:min-h-[36px] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                            className="inline-flex h-12 min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3 text-xs font-semibold text-slate-700 whitespace-nowrap transition-all duration-200 hover:bg-white hover:shadow-md md:h-9 md:min-h-[36px] dark:border-slate-700/70 dark:bg-slate-950/60 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                           >
                             {isExported ? (
                               <>
                                 <CheckCircle
-                                  className="h-4 w-4 text-emerald-600 dark:text-emerald-400"
+                                  className="h-4 w-4 text-emerald-500"
                                   aria-hidden="true"
                                 />
-                                <span className="text-emerald-700 dark:text-emerald-400">
+                                <span className="text-emerald-600 dark:text-emerald-400">
                                   Exportat
                                 </span>
                               </>
@@ -687,7 +694,7 @@ export default function AuditJournal({
                             type="button"
                             onClick={() => handleDelete(entry)}
                             aria-label={`Șterge nota de audit din ${formatTimestampRo(entry.timestamp)}`}
-                            className="inline-flex h-12 min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 whitespace-nowrap hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 md:h-9 md:min-h-[36px] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:border-rose-900 dark:hover:bg-rose-950/50 dark:hover:text-rose-400 cursor-pointer"
+                            className="inline-flex h-12 min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3 text-xs font-semibold text-slate-600 whitespace-nowrap transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-500 md:h-9 md:min-h-[36px] dark:border-slate-700/70 dark:bg-slate-950/60 dark:text-slate-300 cursor-pointer"
                           >
                             <Trash2 className="h-4 w-4" aria-hidden="true" />
                             <span>Șterge</span>

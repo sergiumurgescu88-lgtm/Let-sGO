@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
-import { CornerDownLeft, RotateCcw, Terminal, Trash2 } from 'lucide-react';
+import {
+  ChevronRight,
+  CornerDownLeft,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 
 const INITIAL_ALERTS = [
   {
@@ -13,38 +19,63 @@ const INITIAL_ALERTS = [
     id: 'h-init-2',
     type: 'compliance',
     timestamp: '09:18:42',
-    text: '⚠️ COMPLIANCE: Licența FSCA 47701 este încă vizibilă pe g4trade.com. Acțiune necesară.',
+    text: '⚠️ COMPLIANCE: Licența FSCA 47701 este încă vizibilă pe g4trade.com.',
   },
   {
     id: 'h-init-3',
     type: 'success',
     timestamp: '09:25:10',
-    text: '✅ HERMES: Raportul zilnic a fost generat și pregătit pentru email.',
+    text: '✅ HERMES: Raportul zilnic a fost generat și pregătit pentru email către adi@ și ionut@.',
   },
 ];
 
-const QUICK_COMMANDS = ['/status', '/raport', '/risc', '/compliance', '/urgente', '/help'];
+const QUICK_COMMANDS = [
+  { cmd: '/status', label: '/status' },
+  { cmd: '/raport', label: '/raport' },
+  { cmd: '/risc', label: '/risc' },
+  { cmd: '/compliance', label: '/compliance' },
+  { cmd: '/urgente', label: '/urgente' },
+  { cmd: '/help', label: '/help' },
+];
+
+const ENTRY_STYLES = {
+  success: {
+    text: 'text-emerald-400',
+    card: 'border-emerald-500/20 bg-emerald-500/[0.04]',
+    accent: 'bg-emerald-400/70',
+    label: 'SUCCES',
+  },
+  risk: {
+    text: 'text-rose-400',
+    card: 'border-rose-500/25 bg-rose-500/[0.05]',
+    accent: 'bg-rose-400/80',
+    label: 'RISC',
+  },
+  compliance: {
+    text: 'text-amber-400',
+    card: 'border-amber-500/25 bg-amber-500/[0.04]',
+    accent: 'bg-amber-400/80',
+    label: 'COMPLIANCE',
+  },
+  command: {
+    text: 'text-sky-300',
+    card: 'border-sky-500/20 bg-sky-500/[0.05]',
+    accent: 'bg-sky-300/80',
+    label: 'COMANDĂ',
+  },
+  info: {
+    text: 'text-slate-300',
+    card: 'border-slate-700/70 bg-slate-900/50',
+    accent: 'bg-slate-400/60',
+    label: 'INFO',
+  },
+};
 
 function getTimeStamp() {
   const now = new Date();
   return [now.getHours(), now.getMinutes(), now.getSeconds()]
     .map((n) => String(n).padStart(2, '0'))
     .join(':');
-}
-
-function getLineColorClass(type) {
-  switch (type) {
-    case 'risk':
-      return 'text-rose-400';
-    case 'compliance':
-      return 'text-amber-300';
-    case 'success':
-      return 'text-green-400';
-    case 'command':
-      return 'text-sky-300';
-    default:
-      return 'text-slate-300';
-  }
 }
 
 function buildSimulatedResponse(rawCommand, context) {
@@ -75,14 +106,14 @@ function buildSimulatedResponse(rawCommand, context) {
   if (cmd === '/risc') {
     return {
       type: 'risk',
-      text: '🚨 ALERTĂ RISC: Reguli G4 monitorizate (simulare) — Anti-Martingale (max 2%), Anti-Moonshot, Anti-Farming (max 300k). Cont #4492 rămâne în atenție.',
+      text: '🚨 ALERTĂ RISC: Reguli G4 monitorizate — Anti-Martingale (max 2%), Anti-Moonshot, Anti-Farming (max 300k). Cont #4492 rămâne în atenție.',
     };
   }
 
   if (cmd === '/compliance') {
     return {
       type: 'compliance',
-      text: '⚠️ COMPLIANCE: Verificare pendinte pentru licența FSCA 47701 (g4trade.com) și flag-are spam Trustpilot. Decizie finală: Ionuț / Legal.',
+      text: '⚠️ COMPLIANCE: Verificare pendinte pentru oprirea afișării licenței FSCA 47701 (g4trade.com) și flag-are spam Trustpilot. Decizie finală: Ionuț / Legal.',
     };
   }
 
@@ -102,7 +133,7 @@ function buildSimulatedResponse(rawCommand, context) {
 
   return {
     type: 'risk',
-    text: `✖ HERMES: Comandă necunoscută "${rawCommand.trim()}". Folosește /status, /raport, /risc, /compliance, /urgente sau /help.`,
+    text: `✖ HERMES: Comandă necunoscută "${rawCommand.trim()}". Încearcă /status, /raport, /risc, /compliance, /urgente sau /help.`,
   };
 }
 
@@ -121,7 +152,7 @@ export default function HermesRiskWidget({
   useEffect(() => {
     const el = feedRef.current;
     if (!el) return;
-    el.scrollTop = el.scrollHeight;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, [alerts]);
 
   const runCommand = (rawInput) => {
@@ -135,7 +166,7 @@ export default function HermesRiskWidget({
     }
 
     const nowTs = getTimeStamp();
-    const userLine = {
+    const userEntry = {
       id: `h-cmd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: 'command',
       timestamp: nowTs,
@@ -151,14 +182,14 @@ export default function HermesRiskWidget({
       currentDay,
     });
 
-    const responseLine = {
+    const responseEntry = {
       id: `h-res-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: reply.type,
       timestamp: nowTs,
       text: reply.text,
     };
 
-    setAlerts((prev) => [...prev, userLine, responseLine]);
+    setAlerts((prev) => [...prev, userEntry, responseEntry]);
     setCommand('');
   };
 
@@ -170,19 +201,27 @@ export default function HermesRiskWidget({
   return (
     <MotionConfig reducedMotion="user">
       <section
-        aria-label="Hermes Risk și Compliance Terminal"
-        className="overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 shadow-xl"
+        aria-label="Hermes Business Command Center"
+        className="relative flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/80 text-slate-100 shadow-2xl ring-1 ring-white/5 backdrop-blur-md transition-all duration-300"
       >
-        {/* Terminal Header */}
-        <div className="flex flex-col gap-3 border-b border-slate-700 bg-slate-950/80 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between md:px-5">
-          <div className="flex items-center gap-2.5">
-            <Terminal className="h-4 w-4 shrink-0 text-green-400" aria-hidden="true" />
-            <div>
-              <h2 className="font-mono text-xs font-semibold tracking-wide text-slate-100">
-                HERMES_AGENT // RISK &amp; COMPLIANCE
+        {/* Top subtle ambient accent line */}
+        <div
+          aria-hidden="true"
+          className="h-px w-full bg-gradient-to-r from-transparent via-emerald-400/50 to-transparent"
+        />
+
+        {/* Command Center Header */}
+        <header className="flex flex-col gap-3 border-b border-slate-800/80 bg-slate-900/40 px-4 py-4 sm:flex-row sm:items-center sm:justify-between md:px-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-900/90 text-emerald-400 shadow-inner">
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-semibold tracking-tight text-slate-100 md:text-base">
+                Hermes Command Center
               </h2>
-              <p className="font-mono text-[11px] text-slate-400">
-                Terminal simulat G4 · Observator (Watcher)
+              <p className="truncate text-xs text-slate-400">
+                Risc &amp; Compliance G4 · Simulare pentru Observator (Watcher)
               </p>
             </div>
           </div>
@@ -191,7 +230,7 @@ export default function HermesRiskWidget({
             <button
               type="button"
               onClick={() => setAlerts(INITIAL_ALERTS)}
-              className="inline-flex h-10 min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 font-mono text-xs text-slate-300 transition-colors hover:border-slate-500 hover:text-white md:h-8 md:min-h-[32px] md:text-[11px] cursor-pointer"
+              className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 bg-slate-900/70 px-3 text-xs font-medium text-slate-300 transition-all duration-200 hover:border-emerald-500/40 hover:text-emerald-400 md:min-h-[34px]"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Reset</span>
@@ -199,89 +238,145 @@ export default function HermesRiskWidget({
             <button
               type="button"
               onClick={() => setAlerts([])}
-              className="inline-flex h-10 min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 font-mono text-xs text-slate-300 transition-colors hover:border-rose-500/70 hover:text-rose-400 md:h-8 md:min-h-[32px] md:text-[11px] cursor-pointer"
+              className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-700/90 bg-slate-900/70 px-3 text-xs font-medium text-slate-300 transition-all duration-200 hover:border-rose-500/40 hover:text-rose-400 md:min-h-[34px]"
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Golește</span>
             </button>
           </div>
+        </header>
+
+        {/* Compact Executive Context Bar */}
+        <div className="grid grid-cols-2 gap-px border-b border-slate-800/80 bg-slate-800/60 sm:grid-cols-4">
+          <div className="bg-slate-950/70 px-3.5 py-2.5 md:px-4">
+            <p className="text-[11px] text-slate-400">Progres</p>
+            <p className="font-mono text-xs font-semibold tabular-nums text-emerald-400">
+              {totalProgress}/{totalDays}z
+            </p>
+          </div>
+          <div className="bg-slate-950/70 px-3.5 py-2.5 md:px-4">
+            <p className="text-[11px] text-slate-400">Rapoarte</p>
+            <p className="font-mono text-xs font-semibold tabular-nums text-sky-300">
+              {reportsCount}/{totalDays}
+            </p>
+          </div>
+          <div className="bg-slate-950/70 px-3.5 py-2.5 md:px-4">
+            <p className="text-[11px] text-slate-400">Note audit</p>
+            <p className="font-mono text-xs font-semibold tabular-nums text-slate-200">
+              {auditCount}
+            </p>
+          </div>
+          <div className="bg-slate-950/70 px-3.5 py-2.5 md:px-4">
+            <p className="text-[11px] text-slate-400">Blocaje</p>
+            <p
+              className={`font-mono text-xs font-semibold tabular-nums ${
+                blockedCount > 0 ? 'text-rose-400' : 'text-emerald-400'
+              }`}
+            >
+              {blockedCount}
+            </p>
+          </div>
         </div>
 
-        {/* Simulated Alerts Feed */}
+        {/* Refined Feed Area */}
         <div
           ref={feedRef}
-          className="max-h-72 min-h-48 space-y-3 overflow-y-auto px-4 py-4 font-mono text-xs leading-relaxed md:px-5"
           role="log"
           aria-live="polite"
+          className="max-h-80 min-h-56 space-y-2.5 overflow-y-auto px-4 py-4 font-mono text-xs leading-relaxed md:px-5"
         >
           {alerts.length === 0 ? (
-            <p className="text-slate-500">
-              // Feed gol. Tastează /status, /raport, /urgente sau apasă Reset.
-            </p>
+            <div className="flex min-h-40 flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/30 px-4 py-8 text-center">
+              <p className="text-xs text-slate-400">
+                Fluxul de evenimente este gol.
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Selectează o comandă rapidă sau apasă Reset pentru alertele G4.
+              </p>
+            </div>
           ) : (
             <AnimatePresence initial={false}>
-              {alerts.map((alert) => (
-                <motion.div
-                  key={alert.id}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                  className="flex items-start gap-2.5"
-                >
-                  <span className="shrink-0 select-none text-slate-500 tabular-nums">
-                    [{alert.timestamp}]
-                  </span>
-                  <p className={`min-w-0 break-words ${getLineColorClass(alert.type)}`}>
-                    {alert.text}
-                  </p>
-                </motion.div>
-              ))}
+              {alerts.map((alert) => {
+                const style = ENTRY_STYLES[alert.type] || ENTRY_STYLES.info;
+                return (
+                  <motion.article
+                    key={alert.id}
+                    layout
+                    initial={{ opacity: 0, y: 12, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -6, scale: 0.985 }}
+                    transition={{
+                      type: 'spring',
+                      stiffness: 420,
+                      damping: 32,
+                      mass: 0.8,
+                    }}
+                    className={`relative overflow-hidden rounded-xl border px-3.5 py-2.5 backdrop-blur-sm ${style.card}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`absolute inset-y-2 left-0 w-0.5 rounded-full ${style.accent}`}
+                    />
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span
+                        className={`text-[10px] font-semibold tracking-wider uppercase ${style.text} opacity-85`}
+                      >
+                        {style.label}
+                      </span>
+                      <time className="text-[11px] tabular-nums text-slate-500">
+                        {alert.timestamp}
+                      </time>
+                    </div>
+                    <p className={`break-words text-xs leading-relaxed ${style.text}`}>
+                      {alert.text}
+                    </p>
+                  </motion.article>
+                );
+              })}
             </AnimatePresence>
           )}
         </div>
 
-        {/* Quick Command Buttons (Touch-Friendly) */}
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-800 bg-slate-950/50 px-4 py-2.5 md:px-5">
-          {QUICK_COMMANDS.map((cmd) => (
-            <button
+        {/* Interactive Quick Command Chips */}
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-800/80 bg-slate-900/35 px-4 py-3 md:px-5">
+          {QUICK_COMMANDS.map(({ cmd, label }) => (
+            <motion.button
               key={cmd}
               type="button"
+              whileTap={{ scale: 0.96 }}
               onClick={() => runCommand(cmd)}
-              className="inline-flex h-9 min-h-[36px] items-center rounded-lg border border-slate-700 bg-slate-900 px-2.5 font-mono text-[11px] text-slate-300 transition-colors hover:border-green-500/60 hover:text-green-400 cursor-pointer"
+              className="inline-flex min-h-[38px] cursor-pointer items-center rounded-lg border border-slate-700 bg-slate-900/60 px-3 font-mono text-xs text-slate-300 transition-all duration-200 hover:border-green-500/50 hover:text-green-400 hover:shadow-[0_0_14px_rgba(34,197,94,0.16)] md:min-h-[32px] md:text-[11px]"
             >
-              {cmd}
-            </button>
+              {label}
+            </motion.button>
           ))}
         </div>
 
-        {/* Command Line Input */}
+        {/* Sleek Borderless Command Input */}
         <form
           onSubmit={handleSubmit}
-          className="flex items-center gap-2 border-t border-slate-700 bg-slate-950 px-4 py-2.5 md:px-5"
+          className="flex items-center gap-2 border-t border-slate-800 bg-slate-950/75 px-4 py-2 transition-colors duration-200 focus-within:bg-slate-900/70 md:px-5"
         >
-          <span
-            className="select-none font-mono text-xs font-semibold text-green-400"
+          <ChevronRight
+            className="h-4 w-4 shrink-0 text-sky-300"
             aria-hidden="true"
-          >
-            hermes&gt;
-          </span>
+          />
           <input
             type="text"
             value={command}
             onChange={(e) => setCommand(e.target.value)}
-            placeholder="/status, /raport, /urgente..."
-            aria-label="Linie de comandă Hermes"
-            className="h-12 min-h-[48px] flex-1 bg-transparent font-mono text-base text-slate-100 placeholder:text-slate-500 focus:outline-none md:h-10 md:min-h-[40px] md:text-xs"
+            placeholder="Scrie o comandă (/status, /raport, /risc, /compliance)..."
+            aria-label="Comandă Hermes Command Center"
+            className="min-h-[48px] flex-1 border-none bg-transparent font-mono text-base text-sky-300 placeholder:text-slate-500 focus:border-none focus:outline-none focus:ring-0 md:min-h-[42px] md:text-xs"
           />
           <button
             type="submit"
             disabled={!command.trim()}
-            aria-label="Trimite comanda Hermes"
-            className="inline-flex h-12 min-h-[48px] items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-3 font-mono text-xs text-green-400 transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40 md:h-9 md:min-h-[36px] md:text-[11px] cursor-pointer"
+            aria-label="Execută comanda"
+            className="inline-flex min-h-[48px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/80 px-3.5 font-mono text-xs font-medium text-emerald-400 transition-all duration-200 hover:border-green-500/50 hover:text-green-400 hover:shadow-[0_0_12px_rgba(34,197,94,0.18)] disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[36px] md:text-[11px]"
           >
             <CornerDownLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Enter</span>
+            <span className="hidden sm:inline">Enter</span>
           </button>
         </form>
       </section>

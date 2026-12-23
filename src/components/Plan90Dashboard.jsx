@@ -1592,8 +1592,8 @@ export default function Plan90Dashboard({
           )}
 
           {activeTab === 'audit' && (
-            <div className="flex flex-col gap-6 md:grid md:grid-cols-2 md:items-start">
-              <div>
+            <div className="flex flex-col gap-6 md:grid md:grid-cols-12 md:items-start">
+              <div className="md:col-span-7">
                 <AuditJournal
                   entries={auditEntries}
                   onAddEntry={handleAddAuditEntry}
@@ -1605,7 +1605,7 @@ export default function Plan90Dashboard({
                 />
               </div>
 
-              <div className="md:sticky md:top-24">
+              <div className="md:sticky md:top-24 md:col-span-5">
                 <HermesRiskWidget
                   totalProgress={totalZileParcurse}
                   totalDays={PLAN_META.totalZile}
