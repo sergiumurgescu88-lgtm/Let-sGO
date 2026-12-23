@@ -1,0 +1,6 @@
+{
+  "name": "Plan 90 — Planul G4",
+  "description": "Tablou de bord interactiv pentru monitorizarea etapelor (30, 45 și 15 zile lucrătoare), statusului și progresului din Planul G4.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
