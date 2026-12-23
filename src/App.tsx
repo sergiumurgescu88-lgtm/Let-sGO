@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import Plan90Dashboard from './components/Plan90Dashboard.jsx';
+import AppLayout from './components/AppLayout';
 
 export default function App() {
-  return <Plan90Dashboard />;
+  return <AppLayout />;
 }

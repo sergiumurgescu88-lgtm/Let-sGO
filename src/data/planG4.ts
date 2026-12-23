@@ -20,38 +20,52 @@ export interface G4StageDefinition {
   isoFinal: string;
 }
 
-export type ReportType = 'Raport zilnic' | 'Blocaj / Risc' | 'Validare';
-export type DayStatus = 'Conform planului' | 'Necesită atenție' | 'Blocat';
+export type Department = 'IT' | 'Marketing' | 'Support' | 'Risk';
+export type ReportStatus = 'On Track' | 'Blocked';
 
-export interface DailyReport {
+export interface UnifiedDailyReport {
   id: string;
-  dayNumber: number;
-  isoDate: string;
-  displayDate: string;
+  dayNumber: number | null;
+  date: string; // YYYY-MM-DD
+  displayDate: string; // DD.MM.YYYY
+  weekday: string;
+  time: string;
   stageId: 1 | 2 | 3;
-  responsabil: string;
-  tip: ReportType;
-  statusZi: DayStatus;
-  rezumat: string;
+  author: string;
+  status: ReportStatus;
+  department: Department;
+  lucratAzi: string;
+  inchis: string;
+  blocat: string;
+  urmeazaMaine: string;
   createdAt: string;
   updatedAt?: string;
 }
+
+export type AuditSeverity = 'Info' | 'Atenție' | 'Critic' | 'Validare';
 
 export type AuditAction =
   | 'Raport creat'
   | 'Raport actualizat'
   | 'Raport șters'
   | 'Notă audit'
-  | 'Export date';
+  | 'Email generat'
+  | 'Export date'
+  | 'Import snapshot';
 
 export interface AuditEntry {
   id: string;
   timestamp: string;
   actiune: AuditAction;
+  severitate?: AuditSeverity;
   stageId: 1 | 2 | 3 | null;
   autor: string;
   detalii: string;
 }
+
+export const DEPARTMENTS: Department[] = ['IT', 'Marketing', 'Support', 'Risk'];
+export const REPORT_STATUS_OPTIONS: ReportStatus[] = ['On Track', 'Blocked'];
+export const AUDIT_SEVERITIES: AuditSeverity[] = ['Info', 'Atenție', 'Critic', 'Validare'];
 
 /**
  * Intervalul oficial al Planului G4 pentru AMX Team:
@@ -61,6 +75,7 @@ export interface AuditEntry {
 export const PLAN_META = {
   proiect: 'G4 Plan 90 Zile',
   echipa: 'AMX Team',
+  domeniu: 'g4trade.online',
   rol: 'Sistem de management, raportare zilnică și audit',
   isoStart: '2026-12-21',
   isoEnd: '2027-04-29',
@@ -77,12 +92,18 @@ export const EXCLUDED_HOLIDAYS: ReadonlyArray<{ iso: string; label: string }> = 
 ];
 
 const HOLIDAY_SET = new Set(EXCLUDED_HOLIDAYS.map((h) => h.iso));
-
 const WEEKDAYS_RO = ['Duminică', 'Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă'];
 
 export function formatIsoToRo(iso: string): string {
+  if (!iso || !iso.includes('-')) return iso;
   const [y, m, d] = iso.split('-');
   return `${d}.${m}.${y}`;
+}
+
+export function getWeekdayRo(iso: string): string {
+  const date = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return '';
+  return WEEKDAYS_RO[date.getDay()];
 }
 
 export function generateWorkingDays(): WorkingDay[] {
@@ -154,6 +175,18 @@ export const G4_STAGES: G4StageDefinition[] = [
   },
 ];
 
+export function findWorkingDayByIso(iso: string): WorkingDay | null {
+  return WORKING_DAYS.find((wd) => wd.isoDate === iso) ?? null;
+}
+
+export function inferStageIdFromDate(iso: string): 1 | 2 | 3 {
+  const exact = findWorkingDayByIso(iso);
+  if (exact) return exact.stageId;
+  if (iso <= G4_STAGES[0].isoFinal) return 1;
+  if (iso <= G4_STAGES[1].isoFinal) return 2;
+  return 3;
+}
+
 export function getTodayIso(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -173,21 +206,6 @@ export function getCurrentWorkingDay(referenceIso: string): WorkingDay | null {
   if (referenceIso > PLAN_META.isoEnd) return WORKING_DAYS[WORKING_DAYS.length - 1];
   const next = WORKING_DAYS.find((wd) => wd.isoDate > referenceIso);
   return next ?? WORKING_DAYS[0];
-}
-
-export function getStageElapsedDays(stage: G4StageDefinition, referenceIso: string): number {
-  return WORKING_DAYS.filter(
-    (wd) => wd.stageId === stage.id && wd.isoDate <= referenceIso
-  ).length;
-}
-
-export function getStageCalendarStatus(
-  stage: G4StageDefinition,
-  referenceIso: string
-): 'Finalizat' | 'În desfășurare' | 'Planificat' {
-  if (referenceIso > stage.isoFinal) return 'Finalizat';
-  if (referenceIso >= stage.isoStart) return 'În desfășurare';
-  return 'Planificat';
 }
 
 export function formatTimestampRo(isoTimestamp: string): string {

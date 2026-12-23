@@ -1,0 +1,713 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
+import {
+  AlertTriangle,
+  CheckCircle,
+  Clock,
+  Download,
+  FileJson,
+  Filter,
+  Info,
+  Search,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { AUDIT_SEVERITIES, formatTimestampRo } from '../data/planG4';
+
+const STORAGE_KEY = 'g4_amx_audit_journal_v1';
+
+const AUDIT_AUTHORS = ['Sergiu', 'Ionuț', 'Legal', 'IT'];
+
+const AUDIT_STAGES = [
+  { value: '1', label: 'Etapa 1' },
+  { value: '2', label: 'Etapa 2' },
+  { value: '3', label: 'Etapa 3' },
+];
+
+const AUDIT_ACTION_FILTERS = [
+  'Toate',
+  'Notă audit',
+  'Raport creat',
+  'Raport actualizat',
+  'Raport șters',
+  'Email generat',
+  'Export date',
+  'Import snapshot',
+];
+
+const FADE_SLIDE_TRANSITION = {
+  duration: 0.3,
+  ease: [0.16, 1, 0.3, 1],
+};
+
+function loadStandaloneEntries() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function getStatusBadgeMeta(severity) {
+  switch (severity) {
+    case 'Critic':
+      return {
+        label: 'Critic',
+        wrapper:
+          'bg-rose-50 text-rose-700 border border-rose-200/80 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/70',
+        cardTint: 'bg-rose-50/55 dark:bg-rose-950/20',
+        Icon: ShieldAlert,
+      };
+    case 'Atenție':
+      return {
+        label: 'Atenție',
+        wrapper:
+          'bg-amber-50 text-amber-700 border border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/70',
+        cardTint: 'bg-amber-50/50 dark:bg-amber-950/20',
+        Icon: AlertTriangle,
+      };
+    case 'Validare':
+      return {
+        label: 'Validare',
+        wrapper:
+          'bg-emerald-50 text-emerald-700 border border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/70',
+        cardTint: 'bg-emerald-50/50 dark:bg-emerald-950/20',
+        Icon: CheckCircle,
+      };
+    default:
+      return {
+        label: 'Info',
+        wrapper:
+          'bg-blue-50 text-blue-700 border border-blue-200/80 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800/70',
+        cardTint: 'bg-slate-50/80 dark:bg-slate-950/50',
+        Icon: Info,
+      };
+  }
+}
+
+function downloadSingleEntry(entry) {
+  const stageLabel = entry.stageId ? `Etapa ${entry.stageId}` : 'General (G4)';
+  const content = [
+    'G4 PLAN 90 ZILE — NOTĂ DE AUDIT (AMX TEAM)',
+    '------------------------------------------',
+    `ID: ${entry.id}`,
+    `Data/Ora: ${formatTimestampRo(entry.timestamp)}`,
+    `Acțiune: ${entry.actiune || 'Notă audit'}`,
+    `Status / Severitate: ${entry.severitate || 'Info'}`,
+    `Autor: ${entry.autor}`,
+    `Etapă vizată: ${stageLabel}`,
+    '',
+    'Observație de audit:',
+    entry.detalii,
+    '',
+  ].join('\n');
+
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', `g4-audit-${entry.id}.txt`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export default function AuditJournal({
+  entries: externalEntries,
+  onAddEntry,
+  onDeleteEntry,
+  onExportEntry,
+  onExportCsv,
+  onExportSnapshotJson,
+  onImportSnapshotFile,
+  importFeedback = '',
+}) {
+  const isControlled = Array.isArray(externalEntries);
+  const [internalEntries, setInternalEntries] = useState(loadStandaloneEntries);
+  const entries = isControlled ? externalEntries : internalEntries;
+
+  useEffect(() => {
+    if (isControlled) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(internalEntries));
+    } catch {
+      // Ignore storage quota/availability errors
+    }
+  }, [internalEntries, isControlled]);
+
+  const [autor, setAutor] = useState(AUDIT_AUTHORS[0]);
+  const [stageId, setStageId] = useState('1');
+  const [severitate, setSeveritate] = useState('Info');
+  const [observatie, setObservatie] = useState('');
+  const [error, setError] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
+  const [exportedId, setExportedId] = useState(null);
+
+  const [stageFilter, setStageFilter] = useState('Toate');
+  const [actionFilter, setActionFilter] = useState('Toate');
+  const [statusFilter, setStatusFilter] = useState('Toate');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const fileInputRef = useRef(null);
+  const feedbackTimerRef = useRef(null);
+  const exportTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+      if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
+    };
+  }, []);
+
+  const sortedEntries = useMemo(() => {
+    return [...entries].sort((a, b) =>
+      String(b.timestamp || '').localeCompare(String(a.timestamp || ''))
+    );
+  }, [entries]);
+
+  const filteredEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return sortedEntries.filter((entry) => {
+      if (stageFilter !== 'Toate' && String(entry.stageId) !== stageFilter) return false;
+      if (actionFilter !== 'Toate' && (entry.actiune || 'Notă audit') !== actionFilter)
+        return false;
+      if (statusFilter !== 'Toate' && (entry.severitate || 'Info') !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        String(entry.autor || '').toLowerCase().includes(q) ||
+        String(entry.actiune || '').toLowerCase().includes(q) ||
+        String(entry.detalii || '').toLowerCase().includes(q) ||
+        String(entry.severitate || '').toLowerCase().includes(q)
+      );
+    });
+  }, [sortedEntries, stageFilter, actionFilter, statusFilter, searchQuery]);
+
+  const stats = useMemo(() => {
+    const total = entries.length;
+    const validari = entries.filter((e) => e.severitate === 'Validare').length;
+    const alerte = entries.filter(
+      (e) => e.severitate === 'Critic' || e.severitate === 'Atenție'
+    ).length;
+    return { total, validari, alerte };
+  }, [entries]);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    setSuccessMessage('');
+
+    const trimmed = observatie.trim();
+    if (!trimmed) {
+      setError('Completează observația de audit înainte de înregistrare.');
+      return;
+    }
+
+    const newEntry = {
+      id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: new Date().toISOString(),
+      actiune: 'Notă audit',
+      severitate,
+      stageId: Number(stageId),
+      autor,
+      detalii: trimmed,
+    };
+
+    if (isControlled) {
+      if (typeof onAddEntry === 'function') onAddEntry(newEntry);
+    } else {
+      setInternalEntries((prev) => [newEntry, ...prev]);
+      if (typeof onAddEntry === 'function') onAddEntry(newEntry);
+    }
+
+    setObservatie('');
+    setError('');
+    setSuccessMessage(`Nota (${autor} · Etapa ${stageId}) a fost înregistrată.`);
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = setTimeout(() => setSuccessMessage(''), 3500);
+  };
+
+  const handleDelete = (entry) => {
+    if (isControlled) {
+      if (typeof onDeleteEntry === 'function') onDeleteEntry(entry);
+    } else {
+      setInternalEntries((prev) => prev.filter((item) => item.id !== entry.id));
+      if (typeof onDeleteEntry === 'function') onDeleteEntry(entry);
+    }
+  };
+
+  const handleExportSingle = (entry) => {
+    downloadSingleEntry(entry);
+    setExportedId(entry.id);
+    if (exportTimerRef.current) clearTimeout(exportTimerRef.current);
+    exportTimerRef.current = setTimeout(() => setExportedId(null), 2200);
+    if (typeof onExportEntry === 'function') onExportEntry(entry);
+  };
+
+  const handleExportAllCsv = () => {
+    if (typeof onExportCsv === 'function') {
+      onExportCsv();
+      return;
+    }
+    const headers = ['Data/Ora', 'Actiune', 'Status', 'Etapa', 'Autor', 'Observatie'];
+    const rows = sortedEntries.map((a) => [
+      formatTimestampRo(a.timestamp),
+      a.actiune || 'Notă audit',
+      a.severitate || 'Info',
+      a.stageId ? `Etapa ${a.stageId}` : 'General',
+      a.autor,
+      a.detalii,
+    ]);
+    const csv = [
+      headers.join(','),
+      ...rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')),
+    ].join('\n');
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', 'g4-plan-90-audit-journal.csv');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const hasActiveFilters =
+    stageFilter !== 'Toate' ||
+    actionFilter !== 'Toate' ||
+    statusFilter !== 'Toate' ||
+    searchQuery.trim().length > 0;
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="flex flex-col gap-6 md:gap-8">
+        {/* Form Card — Mobile-First */}
+        <motion.section
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={FADE_SLIDE_TRANSITION}
+          className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/80 md:p-8"
+        >
+          <div className="flex flex-col gap-4 border-b border-slate-200/80 pb-5 dark:border-slate-800/80 md:flex-row md:items-start md:justify-between">
+            <div>
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 dark:text-blue-400">
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>g4trade.online · Jurnal de Audit</span>
+              </p>
+              <h2 className="mt-1 font-display text-xl font-bold tracking-tight text-slate-900 md:text-2xl dark:text-slate-100">
+                Adaugă notă de audit
+              </h2>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                Documentează constatări, verificări (FSCA 47701, Trustpilot, clauze) sau recomandări.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-5 self-start text-xs md:self-auto">
+              <div>
+                <p className="text-slate-500 dark:text-slate-400">Total</p>
+                <p className="mt-0.5 font-mono text-lg font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                  {stats.total}
+                </p>
+              </div>
+              <div className="h-8 w-px bg-slate-200 dark:bg-slate-800" aria-hidden="true" />
+              <div>
+                <p className="text-emerald-700 dark:text-emerald-400">Validări</p>
+                <p className="mt-0.5 font-mono text-lg font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                  {stats.validari}
+                </p>
+              </div>
+              <div className="h-8 w-px bg-slate-200 dark:bg-slate-800" aria-hidden="true" />
+              <div>
+                <p className="text-rose-700 dark:text-rose-400">Alerte</p>
+                <p className="mt-0.5 font-mono text-lg font-semibold text-rose-700 tabular-nums dark:text-rose-400">
+                  {stats.alerte}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-5" noValidate>
+            <div className="flex flex-col gap-4 md:grid md:grid-cols-3">
+              <div>
+                <label
+                  htmlFor="aj-author"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Autor
+                </label>
+                <select
+                  id="aj-author"
+                  value={autor}
+                  onChange={(e) => setAutor(e.target.value)}
+                  className="mt-1.5 h-12 min-h-[48px] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-base font-medium text-slate-900 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15 md:text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                >
+                  {AUDIT_AUTHORS.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="aj-stage"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Etapă vizată
+                </label>
+                <select
+                  id="aj-stage"
+                  value={stageId}
+                  onChange={(e) => setStageId(e.target.value)}
+                  className="mt-1.5 h-12 min-h-[48px] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-base font-medium text-slate-900 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15 md:text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                >
+                  {AUDIT_STAGES.map((stage) => (
+                    <option key={stage.value} value={stage.value}>
+                      {stage.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="aj-severity"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Status / Severitate
+                </label>
+                <select
+                  id="aj-severity"
+                  value={severitate}
+                  onChange={(e) => setSeveritate(e.target.value)}
+                  className="mt-1.5 h-12 min-h-[48px] w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-base font-medium text-slate-900 transition-colors focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/15 md:text-sm dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                >
+                  {AUDIT_SEVERITIES.map((sev) => (
+                    <option key={sev} value={sev}>
+                      {sev}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="aj-observation"
+                className="block text-sm font-medium text-slate-800 dark:text-slate-200"
+              >
+                Observație de audit <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                id="aj-observation"
+                rows={4}
+                required
+                value={observatie}
+                onChange={(e) => {
+                  setObservatie(e.target.value);
+                  if (error) setError('');
+                }}
+                placeholder="Constatare, verificare sau recomandare..."
+                className={`mt-2 w-full resize-none rounded-xl border bg-slate-50/60 px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 transition-colors focus:bg-white focus:outline-none focus:ring-2 md:text-sm dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 ${
+                  error
+                    ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20'
+                    : 'border-slate-200 focus:border-blue-500 focus:ring-blue-500/15 dark:border-slate-700'
+                }`}
+              />
+              {error && (
+                <p
+                  role="alert"
+                  className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400"
+                >
+                  {error}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-3 border-t border-slate-200/80 pt-5 dark:border-slate-800/80 md:flex-row md:items-center md:justify-between">
+              <div className="min-h-5">
+                {successMessage && (
+                  <p
+                    role="status"
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400"
+                  >
+                    <CheckCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{successMessage}</span>
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                {typeof onExportSnapshotJson === 'function' && (
+                  <button
+                    type="button"
+                    onClick={onExportSnapshotJson}
+                    className="inline-flex h-12 min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 md:text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <FileJson className="h-4 w-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                    <span>Export JSON</span>
+                  </button>
+                )}
+
+                {typeof onImportSnapshotFile === 'function' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex h-12 min-h-[48px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 md:text-xs dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <Upload className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                      <span>Import JSON</span>
+                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="application/json,.json"
+                      onChange={onImportSnapshotFile}
+                      className="sr-only"
+                    />
+                  </>
+                )}
+
+                <button
+                  type="submit"
+                  className="inline-flex h-12 min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 sm:w-auto cursor-pointer"
+                >
+                  <Send className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Înregistrează nota</span>
+                </button>
+              </div>
+            </div>
+
+            {importFeedback && (
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                {importFeedback}
+              </p>
+            )}
+          </form>
+        </motion.section>
+
+        {/* Historical Feed — Reverse Chronological */}
+        <section className="flex flex-col gap-5">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div>
+              <h3 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                Jurnalul de audit
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Ordine cronologică inversă · {filteredEntries.length} din {entries.length} intrări
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="grid grid-cols-2 gap-2 sm:flex">
+                <div className="relative flex items-center">
+                  <Filter
+                    className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-slate-400"
+                    aria-hidden="true"
+                  />
+                  <select
+                    value={stageFilter}
+                    onChange={(e) => setStageFilter(e.target.value)}
+                    aria-label="Filtrează jurnalul după etapă"
+                    className="h-12 min-h-[48px] w-full rounded-xl border border-slate-200 bg-white pr-3 pl-8 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none md:h-10 md:min-h-[40px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <option value="Toate">Toate etapele</option>
+                    {AUDIT_STAGES.map((stage) => (
+                      <option key={stage.value} value={stage.value}>
+                        {stage.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  aria-label="Filtrează jurnalul după status"
+                  className="h-12 min-h-[48px] w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none md:h-10 md:min-h-[40px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <option value="Toate">Toate statusurile</option>
+                  {AUDIT_SEVERITIES.map((sev) => (
+                    <option key={sev} value={sev}>
+                      {sev}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex gap-2">
+                <select
+                  value={actionFilter}
+                  onChange={(e) => setActionFilter(e.target.value)}
+                  aria-label="Filtrează jurnalul după acțiune"
+                  className="h-12 min-h-[48px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none sm:flex-none md:h-10 md:min-h-[40px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  {AUDIT_ACTION_FILTERS.map((act) => (
+                    <option key={act} value={act}>
+                      {act === 'Toate' ? 'Toate acțiunile' : act}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  disabled={entries.length === 0}
+                  onClick={handleExportAllCsv}
+                  className="inline-flex h-12 min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 whitespace-nowrap hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 md:h-10 md:min-h-[40px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>CSV</span>
+                </button>
+              </div>
+
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Caută în jurnal..."
+                  aria-label="Caută în jurnalul de audit"
+                  className="h-12 min-h-[48px] w-full rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none sm:w-44 md:h-10 md:min-h-[40px] md:text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
+                />
+              </div>
+            </div>
+          </div>
+
+          {entries.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200/80 bg-white/90 px-6 py-16 text-center shadow-sm dark:border-slate-800/80 dark:bg-slate-900/65">
+              <p className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                Jurnalul de audit este gol
+              </p>
+              <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-500 dark:text-slate-400">
+                Folosește formularul de mai sus pentru a înregistra prima notă reală de audit.
+              </p>
+            </div>
+          ) : filteredEntries.length === 0 ? (
+            <div className="rounded-2xl border border-slate-200/80 bg-white/90 px-6 py-14 text-center shadow-sm dark:border-slate-800/80 dark:bg-slate-900/65">
+              <p className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                Nicio notă nu corespunde filtrelor selectate
+              </p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStageFilter('Toate');
+                    setStatusFilter('Toate');
+                    setActionFilter('Toate');
+                    setSearchQuery('');
+                  }}
+                  className="mt-4 h-12 min-h-[48px] rounded-xl border border-slate-200 bg-white px-5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 cursor-pointer"
+                >
+                  Resetează filtrele
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
+              <AnimatePresence initial={false} mode="popLayout">
+                {filteredEntries.map((entry) => {
+                  const badge = getStatusBadgeMeta(entry.severitate);
+                  const BadgeIcon = badge.Icon;
+                  const stageLabel = entry.stageId ? `Etapa ${entry.stageId}` : 'General';
+                  const isExported = exportedId === entry.id;
+
+                  return (
+                    <motion.article
+                      key={entry.id}
+                      layout
+                      initial={{ opacity: 0, y: 14 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -10 }}
+                      transition={FADE_SLIDE_TRANSITION}
+                      className="rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-sm transition-shadow hover:shadow-md dark:border-slate-800/80 dark:bg-slate-900/80 md:p-6"
+                    >
+                      <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-slate-800/80 md:flex-row md:items-center md:justify-between">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold ${badge.wrapper}`}
+                          >
+                            <BadgeIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>{badge.label}</span>
+                          </span>
+
+                          <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {entry.autor}
+                          </span>
+
+                          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                            {stageLabel} · {entry.actiune || 'Notă audit'}
+                          </span>
+
+                          <span className="inline-flex items-center gap-1 font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{formatTimestampRo(entry.timestamp)}</span>
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 md:flex md:items-center">
+                          <button
+                            type="button"
+                            onClick={() => handleExportSingle(entry)}
+                            className="inline-flex h-12 min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 whitespace-nowrap hover:bg-slate-50 md:h-9 md:min-h-[36px] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            {isExported ? (
+                              <>
+                                <CheckCircle
+                                  className="h-4 w-4 text-emerald-600 dark:text-emerald-400"
+                                  aria-hidden="true"
+                                />
+                                <span className="text-emerald-700 dark:text-emerald-400">
+                                  Exportat
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <Download
+                                  className="h-4 w-4 text-blue-600 dark:text-blue-400"
+                                  aria-hidden="true"
+                                />
+                                <span>Exportă</span>
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(entry)}
+                            aria-label={`Șterge nota de audit din ${formatTimestampRo(entry.timestamp)}`}
+                            className="inline-flex h-12 min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 whitespace-nowrap hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 md:h-9 md:min-h-[36px] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:border-rose-900 dark:hover:bg-rose-950/50 dark:hover:text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            <span>Șterge</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className={`mt-4 rounded-xl p-4 ${badge.cardTint}`}>
+                        <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800 dark:text-slate-200">
+                          {entry.detalii}
+                        </p>
+                      </div>
+                    </motion.article>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+          )}
+        </section>
+      </div>
+    </MotionConfig>
+  );
+}

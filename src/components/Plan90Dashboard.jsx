@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
 import {
-  AlertTriangle,
   ArrowUpDown,
   CalendarClock,
   CheckCircle2,
@@ -12,13 +11,10 @@ import {
   FilePlus2,
   Minus,
   Moon,
-  Pencil,
   Plus,
   RotateCcw,
   Search,
-  ShieldCheck,
   Sun,
-  Trash2,
 } from 'lucide-react';
 import {
   BarChart,
@@ -33,6 +29,7 @@ import {
   Cell,
 } from 'recharts';
 import {
+  DEPARTMENTS,
   EXCLUDED_HOLIDAYS,
   G4_STAGES,
   PLAN_META,
@@ -41,13 +38,17 @@ import {
   getElapsedWorkingDays,
   getTodayIso,
 } from '../data/planG4';
+import AuditJournal from './AuditJournal';
+import { ComplianceMatrix90 } from './ComplianceMatrix90';
 import DailyReportModule from './DailyReportModule';
+import HermesRiskWidget from './HermesRiskWidget';
 import { ReportModal } from './ReportModal';
 
 const STORAGE_KEYS = {
   theme: 'g4_amx_theme',
-  reports: 'g4_amx_reports_v1',
-  audit: 'g4_amx_audit_v1',
+  reports: 'g4_amx_reports_v2',
+  audit: 'g4_amx_audit_journal_v1',
+  auditLegacy: 'g4_amx_audit_v2',
   stageDays: 'g4_amx_stage_days_v1',
   meetingsHeld: 'g4_amx_meetings_held_v1',
 };
@@ -65,15 +66,32 @@ const DEFAULT_STAGE_DAYS = {
 
 const ETAPA_1_MEETINGS_PLANNED = 7;
 
-function readMeetingsHeld() {
+const NAV_ITEMS = [
+  { id: 'prezentare', label: 'Prezentare' },
+  { id: 'etape', label: 'Etape' },
+  { id: 'raportare', label: 'Raportare' },
+  { id: 'audit', label: 'Audit' },
+];
+
+const STATUS_FILTER_OPTIONS = ['Toate', 'Finalizat', 'În desfășurare', 'Planificat'];
+
+function readStorageArray(key, fallbackKey = null) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.meetingsHeld);
-    if (raw === null) return 7;
-    const parsed = Number(raw);
-    if (Number.isNaN(parsed)) return 7;
-    return Math.max(0, Math.min(ETAPA_1_MEETINGS_PLANNED, Math.round(parsed)));
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    }
+    if (fallbackKey) {
+      const legacyRaw = localStorage.getItem(fallbackKey);
+      if (legacyRaw) {
+        const legacyParsed = JSON.parse(legacyRaw);
+        return Array.isArray(legacyParsed) ? legacyParsed : [];
+      }
+    }
+    return [];
   } catch {
-    return 7;
+    return [];
   }
 }
 
@@ -92,31 +110,22 @@ function readStageDays() {
   }
 }
 
+function readMeetingsHeld() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.meetingsHeld);
+    if (raw === null) return 7;
+    const parsed = Number(raw);
+    if (Number.isNaN(parsed)) return 7;
+    return Math.max(0, Math.min(ETAPA_1_MEETINGS_PLANNED, Math.round(parsed)));
+  } catch {
+    return 7;
+  }
+}
+
 function deriveStageStatus(zileParcurse, zileLucratoare) {
   if (zileParcurse >= zileLucratoare) return 'Finalizat';
   if (zileParcurse > 0) return 'În desfășurare';
   return 'Planificat';
-}
-
-const NAV_ITEMS = [
-  { id: 'prezentare', label: 'Prezentare' },
-  { id: 'etape', label: 'Etape' },
-  { id: 'raportare', label: 'Raportare' },
-  { id: 'audit', label: 'Audit' },
-];
-
-const STATUS_FILTER_OPTIONS = ['Toate', 'Finalizat', 'În desfășurare', 'Planificat'];
-const DAY_STATUS_FILTER_OPTIONS = ['Toate', 'Conform planului', 'Necesită atenție', 'Blocat'];
-
-function readStorageArray(key) {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
 }
 
 function getStageStatusMeta(status) {
@@ -148,26 +157,6 @@ function getStageStatusMeta(status) {
   }
 }
 
-function getDayStatusMeta(statusZi) {
-  switch (statusZi) {
-    case 'Conform planului':
-      return {
-        Icon: CheckCircle2,
-        textClass: 'text-emerald-700 dark:text-emerald-400',
-      };
-    case 'Necesită atenție':
-      return {
-        Icon: AlertTriangle,
-        textClass: 'text-amber-700 dark:text-amber-400',
-      };
-    default:
-      return {
-        Icon: AlertTriangle,
-        textClass: 'text-rose-700 dark:text-rose-400',
-      };
-  }
-}
-
 function formatShare(days, total) {
   if (!total) return '0,0%';
   return `${((days / total) * 100).toFixed(1).replace('.', ',')}%`;
@@ -177,36 +166,51 @@ function createId(prefix) {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export default function Plan90Dashboard() {
-  const [activeTab, setActiveTab] = useState('prezentare');
-  const [isDark, setIsDark] = useState(() => {
+function getCurrentTimeLabel() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
+export default function Plan90Dashboard({
+  externalTab,
+  onTabChange,
+  externalIsDark,
+  hideHeader = false,
+  openNewReportSignal = 0,
+}) {
+  const [internalTab, setInternalTab] = useState('prezentare');
+  const activeTab = externalTab ?? internalTab;
+  const setActiveTab = (nextTab) => {
+    if (typeof onTabChange === 'function') {
+      onTabChange(nextTab);
+    } else {
+      setInternalTab(nextTab);
+    }
+  };
+
+  const [internalIsDark, setInternalIsDark] = useState(() => {
     if (typeof document === 'undefined') return false;
     return document.documentElement.classList.contains('dark');
   });
+  const isDark = typeof externalIsDark === 'boolean' ? externalIsDark : internalIsDark;
+  const setIsDark = setInternalIsDark;
 
+  // Single unified source of truth persisted in localStorage
   const [reports, setReports] = useState(() => readStorageArray(STORAGE_KEYS.reports));
-  const [auditEntries, setAuditEntries] = useState(() => readStorageArray(STORAGE_KEYS.audit));
+  const [auditEntries, setAuditEntries] = useState(() =>
+    readStorageArray(STORAGE_KEYS.audit, STORAGE_KEYS.auditLegacy)
+  );
   const [stageDays, setStageDays] = useState(readStageDays);
-  const [meetingsHeld, setMeetingsHeld] = useState(readMeetingsHeld); // Persisted in localStorage (Etapa 1: 7/7 implicit)
+  const [meetingsHeld, setMeetingsHeld] = useState(readMeetingsHeld);
 
-  // Stages view filters & sorting
+  // Stages view controls
   const [stageStatusFilter, setStageStatusFilter] = useState('Toate');
   const [stageSearch, setStageSearch] = useState('');
   const [stageSort, setStageSort] = useState({ key: 'id', direction: 'asc' });
   const [expandedStageId, setExpandedStageId] = useState(2);
 
-  // Reports view filters
-  const [reportStageFilter, setReportStageFilter] = useState('Toate');
-  const [reportStatusFilter, setReportStatusFilter] = useState('Toate');
-  const [reportSearch, setReportSearch] = useState('');
-
-  // Audit view filters + manual note form
-  const [auditStageFilter, setAuditStageFilter] = useState('Toate');
-  const [auditSearch, setAuditSearch] = useState('');
-  const [auditAuthor, setAuditAuthor] = useState('');
-  const [auditStageId, setAuditStageId] = useState('1');
-  const [auditNoteText, setAuditNoteText] = useState('');
-  const [auditFormError, setAuditFormError] = useState('');
+  // Snapshot import feedback passed to AuditJournal
+  const [importFeedback, setImportFeedback] = useState('');
 
   // Report modal state
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -218,13 +222,22 @@ export default function Plan90Dashboard() {
   const currentWorkingDay = useMemo(() => getCurrentWorkingDay(todayIso), [todayIso]);
 
   useEffect(() => {
+    if (openNewReportSignal > 0) {
+      setEditingReport(null);
+      setModalDefaultDay(currentWorkingDay ? currentWorkingDay.dayNumber : 1);
+      setIsReportModalOpen(true);
+    }
+  }, [openNewReportSignal, currentWorkingDay]);
+
+  useEffect(() => {
+    if (typeof externalIsDark === 'boolean') return;
     document.documentElement.classList.toggle('dark', isDark);
     try {
       localStorage.setItem(STORAGE_KEYS.theme, isDark ? 'dark' : 'light');
     } catch {
       // Ignore storage errors
     }
-  }, [isDark]);
+  }, [isDark, externalIsDark]);
 
   useEffect(() => {
     try {
@@ -258,11 +271,12 @@ export default function Plan90Dashboard() {
     }
   }, [meetingsHeld]);
 
-  const appendAudit = (actiune, stageId, autor, detalii) => {
+  const appendAudit = (actiune, stageId, autor, detalii, severitate = 'Info') => {
     const entry = {
       id: createId('aud'),
       timestamp: new Date().toISOString(),
       actiune,
+      severitate,
       stageId,
       autor,
       detalii,
@@ -289,11 +303,12 @@ export default function Plan90Dashboard() {
   const enrichedStages = useMemo(() => {
     return G4_STAGES.map((stage) => {
       const stageReports = reports.filter((r) => r.stageId === stage.id);
-      const uniqueReportedDays = new Set(stageReports.map((r) => r.dayNumber)).size;
+      const uniqueReportedDays = new Set(
+        stageReports.map((r) => r.dayNumber ?? r.date)
+      ).size;
       const zileParcurse = stageDays[stage.id] ?? 0;
       const status = deriveStageStatus(zileParcurse, stage.zileLucratoare);
       const progressPct = (zileParcurse / stage.zileLucratoare) * 100;
-      const reportedPct = (uniqueReportedDays / stage.zileLucratoare) * 100;
 
       return {
         ...stage,
@@ -302,7 +317,6 @@ export default function Plan90Dashboard() {
         zileParcurse,
         status,
         progressPct,
-        reportedPct,
       };
     });
   }, [reports, stageDays]);
@@ -313,6 +327,23 @@ export default function Plan90Dashboard() {
   );
 
   const globalProgressPct = Math.round((totalZileParcurse / PLAN_META.totalZile) * 100);
+
+  const totalUniqueReportedDays = useMemo(
+    () => new Set(reports.map((r) => r.dayNumber ?? r.date)).size,
+    [reports]
+  );
+
+  const departmentBreakdown = useMemo(() => {
+    return DEPARTMENTS.map((dept) => {
+      const deptReports = reports.filter((r) => r.department === dept);
+      const blockedCount = deptReports.filter((r) => r.status === 'Blocked').length;
+      return {
+        dept,
+        total: deptReports.length,
+        blocked: blockedCount,
+      };
+    });
+  }, [reports]);
 
   const stackedChartData = useMemo(() => {
     return enrichedStages.map((stage) => {
@@ -374,8 +405,7 @@ export default function Plan90Dashboard() {
   const filteredStages = useMemo(() => {
     const q = stageSearch.trim().toLowerCase();
     const filtered = enrichedStages.filter((stage) => {
-      const matchesStatus =
-        stageStatusFilter === 'Toate' || stage.status === stageStatusFilter;
+      const matchesStatus = stageStatusFilter === 'Toate' || stage.status === stageStatusFilter;
       if (!matchesStatus) return false;
       if (!q) return true;
       return (
@@ -394,64 +424,26 @@ export default function Plan90Dashboard() {
     });
   }, [enrichedStages, stageStatusFilter, stageSearch, stageSort]);
 
-  const filteredReports = useMemo(() => {
-    const q = reportSearch.trim().toLowerCase();
-    return [...reports]
-      .filter((r) => {
-        if (reportStageFilter !== 'Toate' && String(r.stageId) !== reportStageFilter) return false;
-        if (reportStatusFilter !== 'Toate' && r.statusZi !== reportStatusFilter) return false;
-        if (!q) return true;
-        return (
-          r.rezumat.toLowerCase().includes(q) ||
-          r.responsabil.toLowerCase().includes(q) ||
-          r.displayDate.includes(q)
-        );
-      })
-      .sort((a, b) => b.dayNumber - a.dayNumber || b.createdAt.localeCompare(a.createdAt));
-  }, [reports, reportStageFilter, reportStatusFilter, reportSearch]);
-
-  const filteredAudit = useMemo(() => {
-    const q = auditSearch.trim().toLowerCase();
-    return auditEntries.filter((entry) => {
-      if (auditStageFilter !== 'Toate' && String(entry.stageId) !== auditStageFilter) return false;
-      if (!q) return true;
-      return (
-        entry.actiune.toLowerCase().includes(q) ||
-        entry.autor.toLowerCase().includes(q) ||
-        entry.detalii.toLowerCase().includes(q)
-      );
-    });
-  }, [auditEntries, auditStageFilter, auditSearch]);
-
-  const totalUniqueReportedDays = useMemo(
-    () => new Set(reports.map((r) => r.dayNumber)).size,
-    [reports]
-  );
-
-  const openNewReportModal = (stageId) => {
+  const openNewReportModalForDay = (dayNum) => {
     setEditingReport(null);
-    if (stageId) {
-      const stage = G4_STAGES.find((s) => s.id === stageId);
-      if (stage) {
-        const defaultDayInStage =
-          currentWorkingDay && currentWorkingDay.stageId === stageId
-            ? currentWorkingDay.dayNumber
-            : stage.ziStart;
-        setModalDefaultDay(defaultDayInStage);
-      }
+    setModalDefaultDay(dayNum ?? (currentWorkingDay ? currentWorkingDay.dayNumber : 1));
+    setIsReportModalOpen(true);
+  };
+
+  const openNewReportModalForStage = (stageId) => {
+    const stage = G4_STAGES.find((s) => s.id === stageId);
+    if (stage) {
+      const preferredDay =
+        currentWorkingDay && currentWorkingDay.stageId === stageId
+          ? currentWorkingDay.dayNumber
+          : stage.ziStart;
+      openNewReportModalForDay(preferredDay);
     } else {
-      setModalDefaultDay(currentWorkingDay ? currentWorkingDay.dayNumber : 1);
+      openNewReportModalForDay();
     }
-    setIsReportModalOpen(true);
   };
 
-  const openEditReportModal = (report) => {
-    setEditingReport(report);
-    setModalDefaultDay(report.dayNumber);
-    setIsReportModalOpen(true);
-  };
-
-  const handleSaveReport = (payload, editingId) => {
+  const handleSaveModalReport = (payload, editingId) => {
     const nowIso = new Date().toISOString();
     if (editingId) {
       setReports((prev) =>
@@ -462,23 +454,37 @@ export default function Plan90Dashboard() {
       appendAudit(
         'Raport actualizat',
         payload.stageId,
-        payload.responsabil,
-        `Actualizat raport Ziua ${payload.dayNumber} (${payload.displayDate}) — ${payload.statusZi}.`
+        payload.author,
+        `Actualizat raport Ziua ${payload.dayNumber ?? '-'} (${payload.displayDate}) · ${payload.status} · ${payload.department}.`,
+        payload.status === 'Blocked' ? 'Atenție' : 'Info'
       );
     } else {
       const newReport = {
         id: createId('rep'),
         ...payload,
+        time: getCurrentTimeLabel(),
         createdAt: nowIso,
       };
       setReports((prev) => [newReport, ...prev]);
       appendAudit(
         'Raport creat',
         payload.stageId,
-        payload.responsabil,
-        `Depus ${payload.tip.toLowerCase()} pentru Ziua ${payload.dayNumber} (${payload.displayDate}) — ${payload.statusZi}.`
+        payload.author,
+        `Depus raport pentru Ziua ${payload.dayNumber ?? '-'} (${payload.displayDate}) · ${payload.status} · dependență ${payload.department}.`,
+        payload.status === 'Blocked' ? 'Critic' : 'Validare'
       );
     }
+  };
+
+  const handleAddInlineReport = (newReport) => {
+    setReports((prev) => [newReport, ...prev]);
+    appendAudit(
+      'Raport creat',
+      newReport.stageId,
+      newReport.author,
+      `Depus raport zilnic (${newReport.status} · dependență ${newReport.department}) pentru ${newReport.displayDate}.`,
+      newReport.status === 'Blocked' ? 'Critic' : 'Validare'
+    );
   };
 
   const handleDeleteReport = (report) => {
@@ -486,25 +492,28 @@ export default function Plan90Dashboard() {
     appendAudit(
       'Raport șters',
       report.stageId,
-      report.responsabil,
-      `Șters raport Ziua ${report.dayNumber} (${report.displayDate}).`
+      report.author,
+      `Șters raport din ${report.displayDate}.`,
+      'Atenție'
     );
   };
 
-  const handleAddAuditNote = (e) => {
-    e.preventDefault();
-    if (!auditAuthor.trim()) {
-      setAuditFormError('Introduce numele persoanei care adaugă nota.');
-      return;
-    }
-    if (!auditNoteText.trim()) {
-      setAuditFormError('Completează observația de audit.');
-      return;
-    }
-    const stageIdNum = auditStageId === 'general' ? null : Number(auditStageId);
-    appendAudit('Notă audit', stageIdNum, auditAuthor.trim(), auditNoteText.trim());
-    setAuditNoteText('');
-    setAuditFormError('');
+  const handleEmailGenerated = (emailPayload) => {
+    appendAudit(
+      'Email generat',
+      emailPayload.stageId ?? null,
+      PLAN_META.echipa,
+      `Email management copiat pentru ${emailPayload.dateLabel} către ${emailPayload.recipients}.`,
+      'Info'
+    );
+  };
+
+  const handleAddAuditEntry = (newEntry) => {
+    setAuditEntries((prev) => [newEntry, ...prev]);
+  };
+
+  const handleDeleteAuditEntry = (entry) => {
+    setAuditEntries((prev) => prev.filter((item) => item.id !== entry.id));
   };
 
   const handleStageSort = (key) => {
@@ -515,14 +524,8 @@ export default function Plan90Dashboard() {
     );
   };
 
-  const downloadCsv = (filename, headers, rows, auditLabel) => {
-    const csv = [
-      headers.join(','),
-      ...rows.map((row) =>
-        row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')
-      ),
-    ].join('\n');
-    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+  const downloadFile = (filename, content, mimeType, auditLabel) => {
+    const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -531,56 +534,118 @@ export default function Plan90Dashboard() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    appendAudit('Export date', null, PLAN_META.echipa, `Export CSV realizat: ${auditLabel}.`);
+    appendAudit('Export date', null, PLAN_META.echipa, `Export realizat: ${auditLabel}.`, 'Info');
   };
 
   const handleExportStagesCsv = () => {
-    downloadCsv(
-      'g4-plan-90-etape-amx.csv',
-      [
-        'Etapa',
-        'Titlu',
-        'Responsabil',
-        'Perioada',
-        'Zile lucratoare',
-        'Zile parcurse',
-        'Zile raportate',
-        'Status',
-      ],
-      enrichedStages.map((s) => [
-        s.cod,
-        s.titlu,
-        s.responsabil,
-        `${s.dataStart} - ${s.dataFinal}`,
-        s.zileLucratoare,
-        s.zileParcurse,
-        s.uniqueReportedDays,
-        s.status,
-      ]),
-      'Etape Plan G4'
-    );
+    const headers = [
+      'Etapa',
+      'Titlu',
+      'Responsabil',
+      'Perioada',
+      'Zile lucratoare',
+      'Zile parcurse',
+      'Zile raportate',
+      'Status',
+    ];
+    const rows = enrichedStages.map((s) => [
+      s.cod,
+      s.titlu,
+      s.responsabil,
+      `${s.dataStart} - ${s.dataFinal}`,
+      s.zileLucratoare,
+      s.zileParcurse,
+      s.uniqueReportedDays,
+      s.status,
+    ]);
+    const csv = [
+      headers.join(','),
+      ...rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')),
+    ].join('\n');
+    downloadFile('g4-plan-90-etape-amx.csv', `\uFEFF${csv}`, 'text/csv;charset=utf-8;', 'Etape CSV');
   };
 
   const handleExportAuditCsv = () => {
-    downloadCsv(
-      'g4-plan-90-audit-amx.csv',
-      ['Data/Ora', 'Actiune', 'Etapa', 'Autor', 'Detalii'],
-      auditEntries.map((a) => [
-        formatTimestampRo(a.timestamp),
-        a.actiune,
-        a.stageId ? `Etapa ${a.stageId}` : 'General',
-        a.autor,
-        a.detalii,
-      ]),
-      'Jurnal de audit'
+    const headers = ['Data/Ora', 'Actiune', 'Severitate', 'Etapa', 'Autor', 'Detalii'];
+    const rows = auditEntries.map((a) => [
+      formatTimestampRo(a.timestamp),
+      a.actiune,
+      a.severitate ?? 'Info',
+      a.stageId ? `Etapa ${a.stageId}` : 'General',
+      a.autor,
+      a.detalii,
+    ]);
+    const csv = [
+      headers.join(','),
+      ...rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')),
+    ].join('\n');
+    downloadFile('g4-plan-90-audit-amx.csv', `\uFEFF${csv}`, 'text/csv;charset=utf-8;', 'Audit CSV');
+  };
+
+  const handleExportSnapshotJson = () => {
+    const snapshot = {
+      schema: 'g4-plan-90-amx-v2',
+      exportedAt: new Date().toISOString(),
+      meta: PLAN_META,
+      stageDays,
+      meetingsHeld,
+      reports,
+      auditEntries,
+    };
+    downloadFile(
+      `g4-plan-90-snapshot-${todayIso}.json`,
+      JSON.stringify(snapshot, null, 2),
+      'application/json;charset=utf-8;',
+      'Snapshot JSON complet'
     );
   };
 
+  const handleImportSnapshotFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (parsed.stageDays && typeof parsed.stageDays === 'object') {
+        setStageDays({
+          1: Math.max(0, Math.min(30, Number(parsed.stageDays[1] ?? DEFAULT_STAGE_DAYS[1]))),
+          2: Math.max(0, Math.min(45, Number(parsed.stageDays[2] ?? DEFAULT_STAGE_DAYS[2]))),
+          3: Math.max(0, Math.min(15, Number(parsed.stageDays[3] ?? DEFAULT_STAGE_DAYS[3]))),
+        });
+      }
+      if (typeof parsed.meetingsHeld === 'number') {
+        setMeetingsHeld(Math.max(0, Math.min(ETAPA_1_MEETINGS_PLANNED, Math.round(parsed.meetingsHeld))));
+      }
+      if (Array.isArray(parsed.reports)) {
+        setReports(parsed.reports);
+      }
+      if (Array.isArray(parsed.auditEntries)) {
+        setAuditEntries([
+          {
+            id: createId('aud'),
+            timestamp: new Date().toISOString(),
+            actiune: 'Import snapshot',
+            severitate: 'Validare',
+            stageId: null,
+            autor: PLAN_META.echipa,
+            detalii: `Snapshot restaurat din ${file.name}.`,
+          },
+          ...parsed.auditEntries,
+        ]);
+      }
+      setImportFeedback(`Snapshot importat cu succes din ${file.name}.`);
+    } catch {
+      setImportFeedback('Fișier JSON invalid. Verifică structura snapshot-ului.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const renderStagesTable = (compact = false) => (
-    <section className="border border-slate-200/80 bg-white/75 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/65">
+    <section className="rounded-2xl border border-slate-200/80 bg-white/85 shadow-sm backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/70">
       <div className="flex flex-col gap-4 border-b border-slate-200/80 p-5 dark:border-slate-800/80 lg:flex-row lg:items-center lg:justify-between">
         <div
-          className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-slate-100/90 p-1 dark:bg-slate-800/70"
+          className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100/90 p-1 dark:bg-slate-800/70"
           role="tablist"
           aria-label="Filtrează etapele după status"
         >
@@ -597,7 +662,7 @@ export default function Plan90Dashboard() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setStageStatusFilter(option)}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
                     ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-slate-100'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
@@ -625,14 +690,14 @@ export default function Plan90Dashboard() {
                 onChange={(e) => setStageSearch(e.target.value)}
                 placeholder="Caută etapă sau responsabil..."
                 aria-label="Caută etapă sau responsabil"
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
               />
             </div>
           )}
           <button
             type="button"
             onClick={handleExportStagesCsv}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Exportă CSV</span>
@@ -689,7 +754,7 @@ export default function Plan90Dashboard() {
                       setStageStatusFilter('Toate');
                       setStageSearch('');
                     }}
-                    className="mt-3 inline-flex h-10 items-center rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                    className="mt-3 inline-flex h-10 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     Resetează filtrele
                   </button>
@@ -763,7 +828,7 @@ export default function Plan90Dashboard() {
                       <td className="px-6 py-4 align-middle">
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <span className="font-mono text-slate-600 tabular-nums dark:text-slate-300">
-                            {stage.zileParcurse} / {stage.zileLucratoare} zile parcurse
+                            {stage.zileParcurse} / {stage.zileLucratoare} zile
                           </span>
                           <span className="font-mono font-semibold text-slate-900 tabular-nums dark:text-slate-100">
                             {Math.round(stage.progressPct)}%
@@ -776,8 +841,7 @@ export default function Plan90Dashboard() {
                           />
                         </div>
                         <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                          Raportate: {stage.uniqueReportedDays} / {stage.zileLucratoare} zile (
-                          {stage.reportsCount} {stage.reportsCount === 1 ? 'raport' : 'rapoarte'})
+                          Raportate: {stage.uniqueReportedDays} / {stage.zileLucratoare} zile
                         </p>
                       </td>
 
@@ -785,16 +849,10 @@ export default function Plan90Dashboard() {
                         <button
                           type="button"
                           aria-expanded={isExpanded}
-                          aria-label={
-                            isExpanded
-                              ? `Restrânge ${stage.cod}`
-                              : `Extinde ${stage.cod}`
-                          }
+                          aria-label={isExpanded ? `Restrânge ${stage.cod}` : `Extinde ${stage.cod}`}
                           onClick={(e) => {
                             e.stopPropagation();
-                            setExpandedStageId((prev) =>
-                              prev === stage.id ? null : stage.id
-                            );
+                            setExpandedStageId((prev) => (prev === stage.id ? null : stage.id));
                           }}
                           className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-200/60 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 cursor-pointer"
                         >
@@ -811,7 +869,6 @@ export default function Plan90Dashboard() {
                       <tr className="bg-slate-50/70 dark:bg-slate-950/35">
                         <td colSpan={5} className="px-6 py-5">
                           <div className="grid gap-6 md:grid-cols-12 md:pl-7">
-                            {/* Left: Interactive days editor */}
                             <div className="md:col-span-5">
                               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
                                 Interval operațional ({stage.cod})
@@ -869,50 +926,47 @@ export default function Plan90Dashboard() {
                                     <Plus className="h-4 w-4" aria-hidden="true" />
                                   </button>
                                 </div>
-                                <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                                  Graficul cu bare stivuite și statusul etapei se actualizează instantaneu.
-                                </p>
                               </div>
                             </div>
 
-                            {/* Right: Stage reports + CTA */}
                             <div className="flex flex-col justify-between gap-4 border-t border-slate-200/80 pt-4 md:col-span-7 md:border-t-0 md:border-l md:pt-0 md:pl-6 dark:border-slate-800/80">
                               <div>
                                 <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                                  Rapoarte înregistrate în această etapă
+                                  Rapoarte zilnice în {stage.cod}
                                 </p>
                                 {stageReports.length === 0 ? (
                                   <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                                    Nu există încă rapoarte zilnice depuse pentru {stage.cod}.
+                                    Nu există încă rapoarte depuse pentru {stage.cod}.
                                   </p>
                                 ) : (
                                   <ul className="mt-2 divide-y divide-slate-200/80 dark:divide-slate-800">
                                     {stageReports
-                                      .sort((a, b) => b.dayNumber - a.dayNumber)
-                                      .slice(0, 5)
-                                      .map((rep) => {
-                                        const dm = getDayStatusMeta(rep.statusZi);
-                                        return (
-                                          <li
-                                            key={rep.id}
-                                            className="flex items-start justify-between gap-4 py-2 text-sm"
-                                          >
-                                            <div>
-                                              <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                                                Z{rep.dayNumber} · {rep.displayDate}
-                                              </span>
-                                              <p className="text-slate-800 dark:text-slate-200">
-                                                {rep.rezumat}
-                                              </p>
-                                            </div>
-                                            <span
-                                              className={`shrink-0 text-xs font-medium ${dm.textClass}`}
-                                            >
-                                              {rep.statusZi}
+                                      .sort((a, b) => b.date.localeCompare(a.date))
+                                      .slice(0, 4)
+                                      .map((rep) => (
+                                        <li
+                                          key={rep.id}
+                                          className="flex items-start justify-between gap-4 py-2 text-sm"
+                                        >
+                                          <div className="min-w-0">
+                                            <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                                              {rep.displayDate} · {rep.department}
                                             </span>
-                                          </li>
-                                        );
-                                      })}
+                                            <p className="truncate text-slate-800 dark:text-slate-200">
+                                              {rep.lucratAzi}
+                                            </p>
+                                          </div>
+                                          <span
+                                            className={`shrink-0 text-xs font-medium ${
+                                              rep.status === 'Blocked'
+                                                ? 'text-rose-700 dark:text-rose-400'
+                                                : 'text-emerald-700 dark:text-emerald-400'
+                                            }`}
+                                          >
+                                            {rep.status}
+                                          </span>
+                                        </li>
+                                      ))}
                                   </ul>
                                 )}
                               </div>
@@ -920,8 +974,8 @@ export default function Plan90Dashboard() {
                               <div>
                                 <button
                                   type="button"
-                                  onClick={() => openNewReportModal(stage.id)}
-                                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 cursor-pointer"
+                                  onClick={() => openNewReportModalForStage(stage.id)}
+                                  className="inline-flex h-10 items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 cursor-pointer"
                                 >
                                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                                   <span>Adaugă raport ({stage.cod})</span>
@@ -950,11 +1004,10 @@ export default function Plan90Dashboard() {
                 </span>
               </td>
               <td className="px-6 py-4 font-mono text-xs text-slate-600 tabular-nums dark:text-slate-400">
-                {totalZileParcurse} / {PLAN_META.totalZile} parcurse ({globalProgressPct}%)
+                {totalZileParcurse} / {PLAN_META.totalZile} ({globalProgressPct}%)
               </td>
               <td className="px-6 py-4 font-mono text-xs text-slate-700 tabular-nums dark:text-slate-300">
-                {totalUniqueReportedDays} / {PLAN_META.totalZile} zile raportate ({reports.length}{' '}
-                {reports.length === 1 ? 'intrare' : 'intrări'})
+                {totalUniqueReportedDays} / {PLAN_META.totalZile} zile raportate
               </td>
               <td className="px-4 py-4" />
             </tr>
@@ -966,22 +1019,92 @@ export default function Plan90Dashboard() {
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="g4-ambient-canvas min-h-screen bg-gray-50 text-slate-900 transition-colors duration-200 dark:bg-slate-900 dark:text-slate-100">
-      {/* Top Bar — 3-zone contract */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/80 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/80">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-6">
-          <button
-            type="button"
-            onClick={() => setActiveTab('prezentare')}
-            className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-100 cursor-pointer"
-          >
-            AMX Team
-          </button>
+      <div
+        className={
+          hideHeader
+            ? 'text-slate-900 dark:text-slate-100'
+            : 'g4-ambient-canvas min-h-screen bg-gray-50 text-slate-900 transition-colors duration-200 dark:bg-slate-900 dark:text-slate-100'
+        }
+      >
+        {/* Top Bar — 3-zone contract */}
+        {!hideHeader && (
+        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/80 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/80">
+          <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-6">
+            <button
+              type="button"
+              onClick={() => setActiveTab('prezentare')}
+              className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 dark:text-slate-100 cursor-pointer"
+            >
+              AMX Team
+            </button>
 
-          <nav
-            className="hidden items-center gap-6 text-sm font-medium md:flex"
-            aria-label="Navigare principală"
-          >
+            <nav
+              className="hidden items-center gap-6 text-sm font-medium md:flex"
+              aria-label="Navigare principală"
+            >
+              {NAV_ITEMS.map((item) => {
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    className={`whitespace-nowrap shrink-0 pb-0.5 transition-colors cursor-pointer ${
+                      isActive
+                        ? 'border-b-2 border-blue-600 text-slate-900 dark:border-blue-400 dark:text-slate-100'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="flex items-center gap-3 shrink-0">
+              {/* Light / Dark Toggle Switch */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isDark}
+                aria-label={isDark ? 'Comută la tema Light' : 'Comută la tema Dark'}
+                onClick={() => setIsDark((prev) => !prev)}
+                className="relative inline-flex h-9 w-16 items-center rounded-full border border-slate-200 bg-slate-100 p-1 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-700 dark:bg-slate-800 cursor-pointer"
+              >
+                <Sun
+                  className="ml-1 h-3.5 w-3.5 text-amber-500 transition-opacity dark:opacity-40"
+                  aria-hidden="true"
+                />
+                <Moon
+                  className="ml-auto mr-1 h-3.5 w-3.5 text-slate-500 transition-opacity dark:text-sky-300"
+                  aria-hidden="true"
+                />
+                <span
+                  className={`absolute top-1 left-1 flex h-7 w-7 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-200 dark:bg-slate-950 ${
+                    isDark ? 'translate-x-7' : 'translate-x-0'
+                  }`}
+                  aria-hidden="true"
+                >
+                  {isDark ? (
+                    <Moon className="h-3.5 w-3.5 text-sky-400" />
+                  ) : (
+                    <Sun className="h-3.5 w-3.5 text-amber-500" />
+                  )}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openNewReportModalForDay()}
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 cursor-pointer"
+              >
+                <FilePlus2 className="h-4 w-4" aria-hidden="true" />
+                <span>Raport nou</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 overflow-x-auto border-t border-slate-200/70 px-6 py-2 md:hidden dark:border-slate-800/70">
             {NAV_ITEMS.map((item) => {
               const isActive = activeTab === item.id;
               return (
@@ -989,842 +1112,526 @@ export default function Plan90Dashboard() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`whitespace-nowrap shrink-0 pb-0.5 transition-colors cursor-pointer ${
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     isActive
-                      ? 'border-b-2 border-blue-600 text-slate-900 dark:border-blue-400 dark:text-slate-100'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                      ? 'bg-slate-900 text-white dark:bg-blue-600'
+                      : 'text-slate-600 dark:text-slate-400'
                   }`}
                 >
                   {item.label}
                 </button>
               );
             })}
-          </nav>
-
-          <div className="flex items-center gap-3 shrink-0">
-            {/* Light / Dark Mode Toggle Switch */}
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isDark}
-              aria-label={isDark ? 'Comută la tema Light' : 'Comută la tema Dark'}
-              onClick={() => setIsDark((prev) => !prev)}
-              className="relative inline-flex h-9 w-16 items-center rounded-full border border-slate-200 bg-slate-100 p-1 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-700 dark:bg-slate-800 cursor-pointer"
-            >
-              <Sun
-                className="ml-1 h-3.5 w-3.5 text-amber-500 transition-opacity dark:opacity-40"
-                aria-hidden="true"
-              />
-              <Moon
-                className="ml-auto mr-1 h-3.5 w-3.5 text-slate-500 transition-opacity dark:text-sky-300"
-                aria-hidden="true"
-              />
-              <span
-                className={`absolute top-1 left-1 flex h-7 w-7 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-200 dark:bg-slate-950 ${
-                  isDark ? 'translate-x-7' : 'translate-x-0'
-                }`}
-                aria-hidden="true"
-              >
-                {isDark ? (
-                  <Moon className="h-3.5 w-3.5 text-sky-400" />
-                ) : (
-                  <Sun className="h-3.5 w-3.5 text-amber-500" />
-                )}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openNewReportModal()}
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white whitespace-nowrap shrink-0 transition-colors hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 cursor-pointer"
-            >
-              <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-              <span>Raport nou</span>
-            </button>
           </div>
-        </div>
+        </header>
+        )}
 
-        {/* Mobile navigation strip */}
-        <div className="flex items-center gap-1 overflow-x-auto border-t border-slate-200/70 px-6 py-2 md:hidden dark:border-slate-800/70">
-          {NAV_ITEMS.map((item) => {
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  isActive
-                    ? 'bg-slate-900 text-white dark:bg-blue-600'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-7xl px-6 py-8">
-        {/* Page Heading */}
-        <section className="mb-8">
-          <p className="mb-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-            {PLAN_META.rol} <span aria-hidden="true">·</span>{' '}
-            <span className="font-mono tabular-nums">
-              {PLAN_META.displayStart} – {PLAN_META.displayEnd}
-            </span>{' '}
-            <span aria-hidden="true">·</span> {PLAN_META.totalZile} zile lucrătoare
-          </p>
-          <h1
-            className="font-display text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-slate-100"
-            style={{ textWrap: 'balance' }}
-          >
-            {PLAN_META.proiect}
-          </h1>
-        </section>
-
-        {/* KPI Summary Strip — subtle fadeIn + slideUp animation */}
-        <section
-          aria-label="Indicatori reali Plan G4"
-          className="mb-8 grid grid-cols-2 border border-slate-200/80 bg-white/75 backdrop-blur-md lg:grid-cols-4 dark:border-slate-800/80 dark:bg-slate-900/65"
-        >
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...FADE_SLIDE_TRANSITION, delay: 0 }}
-            className="border-r border-b border-slate-200/80 p-5 lg:border-b-0 dark:border-slate-800/80"
-          >
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Orizont plan
-            </p>
-            <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
-              {PLAN_META.totalZile}{' '}
-              <span className="font-sans text-sm font-medium text-slate-500 dark:text-slate-400">
-                zile
+        <main className="mx-auto max-w-7xl p-4 pb-24 md:p-8 md:pb-12">
+          {/* Hero Header */}
+          <section className="mb-8">
+            <p className="mb-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+              {PLAN_META.rol} <span aria-hidden="true">·</span> {PLAN_META.domeniu}{' '}
+              <span aria-hidden="true">·</span>{' '}
+              <span className="font-mono tabular-nums">
+                {PLAN_META.displayStart} – {PLAN_META.displayEnd}
               </span>
             </p>
-            <p className="mt-1 font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
-              30 + 45 + 15 lucrătoare
-            </p>
-          </motion.div>
+            <h1
+              className="font-display text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl dark:text-slate-100"
+              style={{ textWrap: 'balance' }}
+            >
+              {PLAN_META.proiect}
+            </h1>
+          </section>
 
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...FADE_SLIDE_TRANSITION, delay: 0.05 }}
-            className="border-b border-slate-200/80 p-5 lg:border-r lg:border-b-0 dark:border-slate-800/80"
+          {/* 5-Column KPI Strip — exact G4 context preserved */}
+          <section
+            aria-label="Indicatori Plan G4"
+            className="mb-8 grid grid-cols-2 rounded-2xl border border-slate-200/80 bg-white/85 shadow-sm backdrop-blur-md md:grid-cols-3 lg:grid-cols-5 dark:border-slate-800/80 dark:bg-slate-900/70"
           >
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Progres zile parcurse
-            </p>
-            <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
-              {totalZileParcurse}{' '}
-              <span className="font-sans text-sm font-medium text-slate-500 dark:text-slate-400">
-                / {PLAN_META.totalZile} ({globalProgressPct}%)
-              </span>
-            </p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Calendar: Ziua {elapsedTotal} · {currentWorkingDay ? currentWorkingDay.displayDate : PLAN_META.displayStart}
-            </p>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...FADE_SLIDE_TRANSITION, delay: 0.1 }}
-            className="border-r border-slate-200/80 p-5 dark:border-slate-800/80"
-          >
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Rapoarte zilnice depuse
-            </p>
-            <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
-              {reports.length}
-            </p>
-            <p className="mt-1 font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
-              {totalUniqueReportedDays} / {PLAN_META.totalZile} zile acoperite
-            </p>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...FADE_SLIDE_TRANSITION, delay: 0.15 }}
-            className="p-5"
-          >
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Intrări jurnal audit
-            </p>
-            <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
-              {auditEntries.length}
-            </p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Înregistrare cronologică locală
-            </p>
-          </motion.div>
-        </section>
-
-        {/* Active View Content */}
-        {activeTab === 'prezentare' && (
-          <div className="space-y-8">
-            {/* Proportional 90-day timeline */}
-            <section className="border border-slate-200/80 bg-white/75 p-6 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/65">
-              <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Cronologia celor 90 de zile lucrătoare
-                </h2>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Excluzând weekendurile și {EXCLUDED_HOLIDAYS.length} sărbători legale (
-                  {EXCLUDED_HOLIDAYS.map((h) => h.iso.slice(5).split('-').reverse().join('.')).join(', ')}
-                  )
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ ...FADE_SLIDE_TRANSITION, delay: 0 }}
+              className="border-r border-b border-slate-200/80 p-5 lg:border-b-0 dark:border-slate-800/80"
+            >
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Orizont plan</p>
+              <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
+                {PLAN_META.totalZile}{' '}
+                <span className="font-sans text-xs font-medium text-slate-500 dark:text-slate-400">
+                  zile
                 </span>
-              </div>
+              </p>
+              <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                30 + 45 + 15
+              </p>
+            </motion.div>
 
-              <div className="flex w-full gap-2">
-                {enrichedStages.map((stage) => {
-                  const weightPct = (stage.zileLucratoare / PLAN_META.totalZile) * 100;
-                  const meta = getStageStatusMeta(stage.status);
-                  return (
-                    <button
-                      key={stage.id}
-                      type="button"
-                      onClick={() => {
-                        setExpandedStageId(stage.id);
-                        setActiveTab('etape');
-                      }}
-                      style={{ width: `${weightPct}%` }}
-                      className="group flex flex-col text-left cursor-pointer"
-                    >
-                      <div className="mb-1.5 flex items-baseline justify-between gap-2 overflow-hidden">
-                        <span className="truncate text-xs font-semibold text-slate-800 group-hover:text-blue-600 dark:text-slate-200 dark:group-hover:text-blue-400">
-                          {stage.cod}
-                        </span>
-                        <span className="hidden font-mono text-xs text-slate-500 tabular-nums sm:inline dark:text-slate-400">
-                          {stage.zileParcurse}/{stage.zileLucratoare}z
-                        </span>
-                      </div>
-                      <div className="h-3 w-full overflow-hidden rounded-sm bg-slate-200/80 dark:bg-slate-800">
-                        <div
-                          className={`h-full w-full origin-left transition-transform duration-200 ease-out ${meta.barClass}`}
-                          style={{
-                            transform: `scaleX(${stage.zileParcurse / stage.zileLucratoare})`,
-                          }}
-                        />
-                      </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                        <span className="truncate">{stage.responsabil}</span>
-                        <span className="hidden font-mono tabular-nums lg:inline">
-                          {Math.round(stage.progressPct)}%
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ ...FADE_SLIDE_TRANSITION, delay: 0.04 }}
+              className="border-b border-slate-200/80 p-5 md:border-r lg:border-b-0 dark:border-slate-800/80"
+            >
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Progres</p>
+              <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
+                {totalZileParcurse}
+                <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                  /{PLAN_META.totalZile}
+                </span>
+              </p>
+              <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                {globalProgressPct}% alocat
+              </p>
+            </motion.div>
 
-            {/* Premium Interactive Recharts Row */}
-            <section className="grid gap-6 lg:grid-cols-12">
-              {/* Stacked Bar Chart: 90 days across 3 stages by status */}
-              <div className="flex flex-col rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-sm backdrop-blur-md lg:col-span-7 dark:border-slate-800/80 dark:bg-slate-900/70">
-                <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                      Distribuția celor 90 de zile pe etape și status
-                    </h2>
-                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      Bare stivuite (30 · 45 · 15 zile) actualizate live la editarea zilelor parcurse.
-                    </p>
-                  </div>
-                  {isStageDaysModified && (
-                    <button
-                      type="button"
-                      onClick={handleResetStageDays}
-                      className="inline-flex h-8 items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Resetează</span>
-                    </button>
-                  )}
-                </div>
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ ...FADE_SLIDE_TRANSITION, delay: 0.08 }}
+              className="border-r border-b border-slate-200/80 p-5 lg:border-b-0 dark:border-slate-800/80"
+            >
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Calendar</p>
+              <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
+                Ziua {elapsedTotal > 0 ? elapsedTotal : 1}
+              </p>
+              <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                {currentWorkingDay ? currentWorkingDay.displayDate : PLAN_META.displayStart}
+              </p>
+            </motion.div>
 
-                <div className="h-[260px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={stackedChartData}
-                      margin={{ top: 10, right: 12, left: -12, bottom: 4 }}
-                      barCategoryGap="24%"
-                    >
-                      <CartesianGrid
-                        stroke={chartPalette.grid}
-                        strokeDasharray="3 3"
-                        vertical={false}
-                      />
-                      <XAxis
-                        dataKey="name"
-                        tick={{ fill: chartPalette.axis, fontSize: 12 }}
-                        axisLine={{ stroke: chartPalette.grid }}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        domain={[0, 50]}
-                        ticks={[0, 15, 30, 45]}
-                        tick={{ fill: chartPalette.axis, fontSize: 12 }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <Tooltip
-                        cursor={{
-                          fill: isDark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.04)',
-                        }}
-                        contentStyle={{
-                          backgroundColor: chartPalette.tooltipBg,
-                          borderColor: chartPalette.tooltipBorder,
-                          borderRadius: 12,
-                          color: chartPalette.tooltipText,
-                          fontSize: 12,
-                          boxShadow: '0 10px 28px rgba(15, 23, 42, 0.14)',
-                        }}
-                        labelFormatter={(label, payload) => {
-                          const total = payload?.[0]?.payload?.total;
-                          const titlu = payload?.[0]?.payload?.titlu;
-                          return titlu ? `${label} · ${titlu} (${total} zile)` : String(label);
-                        }}
-                        formatter={(value, name) => [`${value} zile`, String(name)]}
-                      />
-                      <Bar
-                        dataKey="Finalizat"
-                        stackId="status"
-                        fill={chartPalette.finalizat}
-                        radius={[0, 0, 0, 0]}
-                        maxBarSize={64}
-                      />
-                      <Bar
-                        dataKey="În desfășurare"
-                        stackId="status"
-                        fill={chartPalette.inDesfasurare}
-                        radius={[0, 0, 0, 0]}
-                        maxBarSize={64}
-                      />
-                      <Bar
-                        dataKey="Planificat"
-                        stackId="status"
-                        fill={chartPalette.planificat}
-                        radius={[6, 6, 0, 0]}
-                        maxBarSize={64}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ ...FADE_SLIDE_TRANSITION, delay: 0.12 }}
+              className="border-b border-slate-200/80 p-5 md:border-r md:border-b-0 dark:border-slate-800/80"
+            >
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Rapoarte depuse
+              </p>
+              <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
+                {reports.length}
+                <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                  /{PLAN_META.totalZile}
+                </span>
+              </p>
+              <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                {totalUniqueReportedDays} zile acoperite
+              </p>
+            </motion.div>
 
-                {/* Custom Legend + Live Quick-Edit Sliders */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs dark:border-slate-800/80">
-                  <div className="flex flex-wrap items-center gap-4 text-slate-600 dark:text-slate-300">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        className="h-2.5 w-2.5 rounded-xs"
-                        style={{ backgroundColor: chartPalette.finalizat }}
-                        aria-hidden="true"
-                      />
-                      Finalizat
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        className="h-2.5 w-2.5 rounded-xs"
-                        style={{ backgroundColor: chartPalette.inDesfasurare }}
-                        aria-hidden="true"
-                      />
-                      În desfășurare
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        className="h-2.5 w-2.5 rounded-xs"
-                        style={{ backgroundColor: chartPalette.planificat }}
-                        aria-hidden="true"
-                      />
-                      Planificat
-                    </span>
-                  </div>
-                  <span className="font-mono text-slate-500 tabular-nums dark:text-slate-400">
-                    {totalZileParcurse} / {PLAN_META.totalZile} zile ({globalProgressPct}%)
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ ...FADE_SLIDE_TRANSITION, delay: 0.16 }}
+              className="col-span-2 p-5 md:col-span-1"
+            >
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Intrări jurnal audit
+              </p>
+              <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
+                {auditEntries.length}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Salvat în localStorage
+              </p>
+            </motion.div>
+          </section>
+
+          {/* Active View Content */}
+          {activeTab === 'prezentare' && (
+            <div className="space-y-8">
+              {/* Proportional Timeline */}
+              <section className="rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-sm backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/70">
+                <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+                  <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Cronologia celor 90 de zile lucrătoare
+                  </h2>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Excluzând weekendurile și {EXCLUDED_HOLIDAYS.length} sărbători legale (
+                    {EXCLUDED_HOLIDAYS.map((h) => h.iso.slice(5).split('-').reverse().join('.')).join(', ')}
+                    )
                   </span>
                 </div>
-              </div>
 
-              {/* Donut Chart: Ședințe ținute vs. Ședințe planificate (Etapa 1: 7/7) */}
-              <div className="flex flex-col rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-sm backdrop-blur-md lg:col-span-5 dark:border-slate-800/80 dark:bg-slate-900/70">
-                <div className="mb-2">
-                  <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                    Ședințe ținute vs. planificate
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Etapa 1 (Sergiu + Ionuț) <span aria-hidden="true">·</span> {meetingsHeld} ținute din {ETAPA_1_MEETINGS_PLANNED} planificate
-                  </p>
-                </div>
-
-                <div className="relative h-[220px] w-full flex-1">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={meetingsDonutData}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={64}
-                        outerRadius={92}
-                        paddingAngle={meetingsHeld > 0 && meetingsHeld < ETAPA_1_MEETINGS_PLANNED ? 3 : 0}
-                        startAngle={90}
-                        endAngle={-270}
-                        stroke="none"
-                      >
-                        <Cell fill={chartPalette.finalizat} />
-                        <Cell fill={chartPalette.donutRemaining} />
-                      </Pie>
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: chartPalette.tooltipBg,
-                          borderColor: chartPalette.tooltipBorder,
-                          borderRadius: 12,
-                          color: chartPalette.tooltipText,
-                          fontSize: 12,
-                          boxShadow: '0 10px 28px rgba(15, 23, 42, 0.14)',
+                <div className="flex w-full gap-2">
+                  {enrichedStages.map((stage) => {
+                    const weightPct = (stage.zileLucratoare / PLAN_META.totalZile) * 100;
+                    const meta = getStageStatusMeta(stage.status);
+                    return (
+                      <button
+                        key={stage.id}
+                        type="button"
+                        onClick={() => {
+                          setExpandedStageId(stage.id);
+                          setActiveTab('etape');
                         }}
-                        formatter={(value, name) => [`${value} ședințe`, String(name)]}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
+                        style={{ width: `${weightPct}%` }}
+                        className="group flex flex-col text-left cursor-pointer"
+                      >
+                        <div className="mb-1.5 flex items-baseline justify-between gap-2 overflow-hidden">
+                          <span className="truncate text-xs font-semibold text-slate-800 group-hover:text-blue-600 dark:text-slate-200 dark:group-hover:text-blue-400">
+                            {stage.cod}
+                          </span>
+                          <span className="hidden font-mono text-xs text-slate-500 tabular-nums sm:inline dark:text-slate-400">
+                            {stage.zileParcurse}/{stage.zileLucratoare}z
+                          </span>
+                        </div>
+                        <div className="h-3 w-full overflow-hidden rounded-sm bg-slate-200/80 dark:bg-slate-800">
+                          <div
+                            className={`h-full w-full origin-left transition-transform duration-200 ease-out ${meta.barClass}`}
+                            style={{
+                              transform: `scaleX(${stage.zileParcurse / stage.zileLucratoare})`,
+                            }}
+                          />
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="truncate">{stage.responsabil}</span>
+                          <span className="hidden font-mono tabular-nums lg:inline">
+                            {Math.round(stage.progressPct)}%
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
 
-                  {/* Center Readout */}
-                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="font-mono text-3xl font-bold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
-                      {meetingsPct}%
-                    </span>
-                    <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
-                      {meetingsHeld} / {ETAPA_1_MEETINGS_PLANNED} ținute
+              {/* Stacked Bar Chart + Donut Chart */}
+              <section className="grid gap-6 lg:grid-cols-12">
+                <div className="flex flex-col rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-sm backdrop-blur-md lg:col-span-7 dark:border-slate-800/80 dark:bg-slate-900/70">
+                  <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                        Distribuția celor 90 de zile pe etape și status
+                      </h2>
+                      <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                        Actualizat dinamic la editarea zilelor parcurse (30 · 45 · 15 zile).
+                      </p>
+                    </div>
+                    {isStageDaysModified && (
+                      <button
+                        type="button"
+                        onClick={handleResetStageDays}
+                        className="inline-flex h-8 items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Resetează</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="h-[260px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={stackedChartData}
+                        margin={{ top: 10, right: 12, left: -12, bottom: 4 }}
+                        barCategoryGap="24%"
+                      >
+                        <CartesianGrid
+                          stroke={chartPalette.grid}
+                          strokeDasharray="3 3"
+                          vertical={false}
+                        />
+                        <XAxis
+                          dataKey="name"
+                          tick={{ fill: chartPalette.axis, fontSize: 12 }}
+                          axisLine={{ stroke: chartPalette.grid }}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          domain={[0, 50]}
+                          ticks={[0, 15, 30, 45]}
+                          tick={{ fill: chartPalette.axis, fontSize: 12 }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <Tooltip
+                          cursor={{
+                            fill: isDark ? 'rgba(148,163,184,0.08)' : 'rgba(15,23,42,0.04)',
+                          }}
+                          contentStyle={{
+                            backgroundColor: chartPalette.tooltipBg,
+                            borderColor: chartPalette.tooltipBorder,
+                            borderRadius: 12,
+                            color: chartPalette.tooltipText,
+                            fontSize: 12,
+                            boxShadow: '0 10px 28px rgba(15, 23, 42, 0.14)',
+                          }}
+                          labelFormatter={(label, payload) => {
+                            const total = payload?.[0]?.payload?.total;
+                            const titlu = payload?.[0]?.payload?.titlu;
+                            return titlu ? `${label} · ${titlu} (${total} zile)` : String(label);
+                          }}
+                          formatter={(value, name) => [`${value} zile`, String(name)]}
+                        />
+                        <Bar
+                          dataKey="Finalizat"
+                          stackId="status"
+                          fill={chartPalette.finalizat}
+                          maxBarSize={64}
+                        />
+                        <Bar
+                          dataKey="În desfășurare"
+                          stackId="status"
+                          fill={chartPalette.inDesfasurare}
+                          maxBarSize={64}
+                        />
+                        <Bar
+                          dataKey="Planificat"
+                          stackId="status"
+                          fill={chartPalette.planificat}
+                          radius={[6, 6, 0, 0]}
+                          maxBarSize={64}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs dark:border-slate-800/80">
+                    <div className="flex flex-wrap items-center gap-4 text-slate-600 dark:text-slate-300">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className="h-2.5 w-2.5 rounded-xs"
+                          style={{ backgroundColor: chartPalette.finalizat }}
+                          aria-hidden="true"
+                        />
+                        Finalizat
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className="h-2.5 w-2.5 rounded-xs"
+                          style={{ backgroundColor: chartPalette.inDesfasurare }}
+                          aria-hidden="true"
+                        />
+                        În desfășurare
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className="h-2.5 w-2.5 rounded-xs"
+                          style={{ backgroundColor: chartPalette.planificat }}
+                          aria-hidden="true"
+                        />
+                        Planificat
+                      </span>
+                    </div>
+                    <span className="font-mono text-slate-500 tabular-nums dark:text-slate-400">
+                      {totalZileParcurse} / {PLAN_META.totalZile} zile ({globalProgressPct}%)
                     </span>
                   </div>
                 </div>
 
-                {/* Legend + interactive quick-stepper */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs dark:border-slate-800/80">
-                  <div className="flex items-center gap-4 text-slate-600 dark:text-slate-300">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: chartPalette.finalizat }}
-                        aria-hidden="true"
-                      />
-                      Ținute ({meetingsHeld})
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: chartPalette.donutRemaining }}
-                        aria-hidden="true"
-                      />
-                      Rămase ({ETAPA_1_MEETINGS_PLANNED - meetingsHeld})
-                    </span>
+                {/* Donut Chart */}
+                <div className="flex flex-col rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-sm backdrop-blur-md lg:col-span-5 dark:border-slate-800/80 dark:bg-slate-900/70">
+                  <div className="mb-2">
+                    <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                      Ședințe ținute vs. planificate
+                    </h2>
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      Etapa 1 (Sergiu + Ionuț) <span aria-hidden="true">·</span> {meetingsHeld} /{' '}
+                      {ETAPA_1_MEETINGS_PLANNED}
+                    </p>
                   </div>
 
-                  <div className="inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setMeetingsHeld((prev) => Math.max(0, prev - 1))}
-                      disabled={meetingsHeld <= 0}
-                      aria-label="Scade numărul de ședințe ținute"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <Minus className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setMeetingsHeld((prev) => Math.min(ETAPA_1_MEETINGS_PLANNED, prev + 1))
-                      }
-                      disabled={meetingsHeld >= ETAPA_1_MEETINGS_PLANNED}
-                      aria-label="Crește numărul de ședințe ținute"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <Plus className="h-3 w-3" aria-hidden="true" />
-                    </button>
+                  <div className="relative h-[220px] w-full flex-1">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={meetingsDonutData}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={64}
+                          outerRadius={92}
+                          paddingAngle={
+                            meetingsHeld > 0 && meetingsHeld < ETAPA_1_MEETINGS_PLANNED ? 3 : 0
+                          }
+                          startAngle={90}
+                          endAngle={-270}
+                          stroke="none"
+                        >
+                          <Cell fill={chartPalette.finalizat} />
+                          <Cell fill={chartPalette.donutRemaining} />
+                        </Pie>
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: chartPalette.tooltipBg,
+                            borderColor: chartPalette.tooltipBorder,
+                            borderRadius: 12,
+                            color: chartPalette.tooltipText,
+                            fontSize: 12,
+                            boxShadow: '0 10px 28px rgba(15, 23, 42, 0.14)',
+                          }}
+                          formatter={(value, name) => [`${value} ședințe`, String(name)]}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                      <span className="font-mono text-3xl font-bold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
+                        {meetingsPct}%
+                      </span>
+                      <span className="font-mono text-xs text-slate-500 tabular-nums dark:text-slate-400">
+                        {meetingsHeld} / {ETAPA_1_MEETINGS_PLANNED} ținute
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs dark:border-slate-800/80">
+                    <div className="flex items-center gap-4 text-slate-600 dark:text-slate-300">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: chartPalette.finalizat }}
+                          aria-hidden="true"
+                        />
+                        Ținute ({meetingsHeld})
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: chartPalette.donutRemaining }}
+                          aria-hidden="true"
+                        />
+                        Rămase ({ETAPA_1_MEETINGS_PLANNED - meetingsHeld})
+                      </span>
+                    </div>
+
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setMeetingsHeld((prev) => Math.max(0, prev - 1))}
+                        disabled={meetingsHeld <= 0}
+                        aria-label="Scade numărul de ședințe ținute"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Minus className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMeetingsHeld((prev) => Math.min(ETAPA_1_MEETINGS_PLANNED, prev + 1))
+                        }
+                        disabled={meetingsHeld >= ETAPA_1_MEETINGS_PLANNED}
+                        aria-label="Crește numărul de ședințe ținute"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </section>
+              </section>
 
-            {/* Compact G4 Stages Table */}
-            {renderStagesTable(true)}
-          </div>
-        )}
+              {/* Prop-Firm-Grade Compliance Matrix (90 real working days) */}
+              <ComplianceMatrix90
+                reports={reports}
+                todayIso={todayIso}
+                onSelectDay={(dayNumber) => openNewReportModalForDay(dayNumber)}
+              />
 
-        {activeTab === 'etape' && renderStagesTable(false)}
+              {/* Real Department Dependencies Summary (0 initially, zero fake data) */}
+              <section className="rounded-2xl border border-slate-200/80 bg-white/85 p-6 shadow-sm backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/70">
+                <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+                  <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Dependențe și blocaje pe departamente
+                  </h2>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Agregat exclusiv din rapoartele reale depuse ({reports.length})
+                  </span>
+                </div>
 
-        {activeTab === 'raportare' && (
-          <div className="space-y-10">
+                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                  {departmentBreakdown.map((item) => (
+                    <div
+                      key={item.dept}
+                      className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/50"
+                    >
+                      <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                        {item.dept}
+                      </p>
+                      <p className="mt-2 font-mono text-xl font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                        {item.total}{' '}
+                        <span className="font-sans text-xs font-normal text-slate-500 dark:text-slate-400">
+                          rapoarte
+                        </span>
+                      </p>
+                      <p
+                        className={`mt-1 text-xs font-medium ${
+                          item.blocked > 0
+                            ? 'text-rose-700 dark:text-rose-400'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {item.blocked} {item.blocked === 1 ? 'blocaj raportat' : 'blocaje raportate'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {renderStagesTable(true)}
+            </div>
+          )}
+
+          {activeTab === 'etape' && renderStagesTable(false)}
+
+          {activeTab === 'raportare' && (
             <DailyReportModule
-              onReportAdded={(newReport) => {
-                appendAudit(
-                  'Raport creat',
-                  1,
-                  newReport.author,
-                  `Raport zilnic (${newReport.status} · dependență ${newReport.department}) pentru ${newReport.displayDate}.`
-                );
+              reports={reports}
+              onReportAdded={handleAddInlineReport}
+              onReportDeleted={handleDeleteReport}
+              onReportEditRequest={(report) => {
+                setEditingReport(report);
+                setModalDefaultDay(report.dayNumber ?? 1);
+                setIsReportModalOpen(true);
               }}
+              onEmailGenerated={handleEmailGenerated}
             />
+          )}
 
-            {reports.length > 0 && (
-              <section className="border border-slate-200/80 bg-white/75 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/65">
-            <div className="flex flex-col gap-4 border-b border-slate-200/80 p-5 dark:border-slate-800/80 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={reportStageFilter}
-                  onChange={(e) => setReportStageFilter(e.target.value)}
-                  aria-label="Filtrează după etapă"
-                  className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-                >
-                  <option value="Toate">Toate etapele</option>
-                  {G4_STAGES.map((st) => (
-                    <option key={st.id} value={String(st.id)}>
-                      {st.cod} ({st.responsabil})
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  value={reportStatusFilter}
-                  onChange={(e) => setReportStatusFilter(e.target.value)}
-                  aria-label="Filtrează după status zi"
-                  className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-                >
-                  {DAY_STATUS_FILTER_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt === 'Toate' ? 'Toate statusurile' : opt}
-                    </option>
-                  ))}
-                </select>
+          {activeTab === 'audit' && (
+            <div className="flex flex-col gap-6 md:grid md:grid-cols-2 md:items-start">
+              <div>
+                <AuditJournal
+                  entries={auditEntries}
+                  onAddEntry={handleAddAuditEntry}
+                  onDeleteEntry={handleDeleteAuditEntry}
+                  onExportCsv={handleExportAuditCsv}
+                  onExportSnapshotJson={handleExportSnapshotJson}
+                  onImportSnapshotFile={handleImportSnapshotFile}
+                  importFeedback={importFeedback}
+                />
               </div>
 
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <div className="relative w-full sm:w-64">
-                  <Search
-                    className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="search"
-                    value={reportSearch}
-                    onChange={(e) => setReportSearch(e.target.value)}
-                    placeholder="Caută în rapoarte..."
-                    aria-label="Caută în rapoarte"
-                    className="h-10 w-full rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openNewReportModal()}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white whitespace-nowrap shrink-0 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 cursor-pointer"
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Raport zilnic</span>
-                </button>
+              <div className="md:sticky md:top-24">
+                <HermesRiskWidget
+                  totalProgress={totalZileParcurse}
+                  totalDays={PLAN_META.totalZile}
+                  reportsCount={reports.length}
+                  auditCount={auditEntries.length}
+                  blockedCount={reports.filter((r) => r.status === 'Blocked').length}
+                  currentDay={`Ziua ${elapsedTotal > 0 ? elapsedTotal : 1} · ${
+                    currentWorkingDay ? currentWorkingDay.displayDate : PLAN_META.displayStart
+                  }`}
+                />
               </div>
             </div>
+          )}
+        </main>
 
-            {reports.length === 0 ? (
-              <div className="px-6 py-16 text-center">
-                <p className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Niciun raport zilnic înregistrat încă
-                </p>
-                <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-500 dark:text-slate-400">
-                  Nu sunt încărcate date fictive. Adaugă primul raport real pentru oricare dintre cele 90 de zile lucrătoare (21.12.2026 – 29.04.2027).
-                </p>
-                <button
-                  type="button"
-                  onClick={() => openNewReportModal()}
-                  className="mt-5 inline-flex h-10 items-center gap-2 rounded-lg bg-slate-900 px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 cursor-pointer"
-                >
-                  <FilePlus2 className="h-4 w-4" aria-hidden="true" />
-                  <span>Înregistrează primul raport</span>
-                </button>
-              </div>
-            ) : filteredReports.length === 0 ? (
-              <div className="px-6 py-12 text-center">
-                <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                  Niciun raport nu corespunde filtrelor selectate.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setReportStageFilter('Toate');
-                    setReportStatusFilter('Toate');
-                    setReportSearch('');
-                  }}
-                  className="mt-3 h-10 rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 cursor-pointer"
-                >
-                  Resetează filtrele
-                </button>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[760px] border-collapse text-left">
-                  <thead>
-                    <tr className="border-b border-slate-200/80 bg-slate-50/70 text-xs font-medium text-slate-600 dark:border-slate-800/80 dark:bg-slate-950/40 dark:text-slate-400">
-                      <th className="px-6 py-3.5">Zi & Dată</th>
-                      <th className="px-6 py-3.5">Etapă & Responsabil</th>
-                      <th className="px-6 py-3.5">Tip & Status</th>
-                      <th className="px-6 py-3.5">Rezumat</th>
-                      <th className="px-4 py-3.5 text-right">Acțiuni</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
-                    {filteredReports.map((rep) => {
-                      const dm = getDayStatusMeta(rep.statusZi);
-                      const StatusIcon = dm.Icon;
-                      return (
-                        <tr
-                          key={rep.id}
-                          className="transition-colors hover:bg-slate-50/60 dark:hover:bg-slate-800/25"
-                        >
-                          <td className="px-6 py-4 align-top font-mono text-xs tabular-nums whitespace-nowrap">
-                            <p className="font-semibold text-slate-900 dark:text-slate-100">
-                              Ziua {String(rep.dayNumber).padStart(2, '0')}
-                            </p>
-                            <p className="mt-0.5 text-slate-500 dark:text-slate-400">
-                              {rep.displayDate}
-                            </p>
-                          </td>
-                          <td className="px-6 py-4 align-top text-sm">
-                            <p className="font-medium text-slate-900 dark:text-slate-100">
-                              Etapa {rep.stageId}
-                            </p>
-                            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                              {rep.responsabil}
-                            </p>
-                          </td>
-                          <td className="px-6 py-4 align-top text-xs whitespace-nowrap">
-                            <p className="text-slate-500 dark:text-slate-400">{rep.tip}</p>
-                            <span
-                              className={`mt-1 inline-flex items-center gap-1 font-medium ${dm.textClass}`}
-                            >
-                              <StatusIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                              <span>{rep.statusZi}</span>
-                            </span>
-                          </td>
-                          <td className="max-w-md px-6 py-4 align-top text-sm text-slate-700 dark:text-slate-300">
-                            {rep.rezumat}
-                          </td>
-                          <td className="px-4 py-4 text-right align-top whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => openEditReportModal(rep)}
-                                aria-label={`Editează raportul din ${rep.displayDate}`}
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/60 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100 cursor-pointer"
-                              >
-                                <Pencil className="h-4 w-4" aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteReport(rep)}
-                                aria-label={`Șterge raportul din ${rep.displayDate}`}
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:text-slate-400 dark:hover:bg-rose-950/50 dark:hover:text-rose-400 cursor-pointer"
-                              >
-                                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-              </section>
-            )}
-          </div>
-        )}
-
-        {activeTab === 'audit' && (
-          <div className="grid gap-6 lg:grid-cols-12">
-            {/* Manual Audit Note Form */}
-            <section className="border border-slate-200/80 bg-white/75 p-6 backdrop-blur-md lg:col-span-4 dark:border-slate-800/80 dark:bg-slate-900/65">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Adaugă notă de audit
-                </h2>
-              </div>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Orice raport creat, modificat, șters sau exportat se înregistrează automat.
-              </p>
-
-              <form onSubmit={handleAddAuditNote} className="mt-5 space-y-4">
-                <div>
-                  <label
-                    htmlFor="audit-author"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                  >
-                    Autor / Auditor
-                  </label>
-                  <input
-                    id="audit-author"
-                    type="text"
-                    value={auditAuthor}
-                    onChange={(e) => setAuditAuthor(e.target.value)}
-                    placeholder="ex: Sergiu / Ionuț"
-                    className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="audit-stage"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                  >
-                    Etapă vizată
-                  </label>
-                  <select
-                    id="audit-stage"
-                    value={auditStageId}
-                    onChange={(e) => setAuditStageId(e.target.value)}
-                    className="mt-1.5 h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                  >
-                    <option value="1">Etapa 1 — Audit, Fundație, Aliniere</option>
-                    <option value="2">Etapa 2 — Implementare, Execuție</option>
-                    <option value="3">Etapa 3 — Validare, Optimizare, Handover</option>
-                    <option value="general">General (întregul Plan G4)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="audit-note"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                  >
-                    Observație de audit
-                  </label>
-                  <textarea
-                    id="audit-note"
-                    rows={4}
-                    value={auditNoteText}
-                    onChange={(e) => setAuditNoteText(e.target.value)}
-                    placeholder="Constatare, verificare sau recomandare de remediere."
-                    className="mt-1.5 w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-                  />
-                </div>
-
-                {auditFormError && (
-                  <p className="text-xs font-medium text-rose-600 dark:text-rose-400" role="alert">
-                    {auditFormError}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 cursor-pointer"
-                >
-                  Înregistrează nota
-                </button>
-              </form>
-            </section>
-
-            {/* Audit Log Table */}
-            <section className="border border-slate-200/80 bg-white/75 backdrop-blur-md lg:col-span-8 dark:border-slate-800/80 dark:bg-slate-900/65">
-              <div className="flex flex-col gap-3 border-b border-slate-200/80 p-5 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800/80">
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={auditStageFilter}
-                    onChange={(e) => setAuditStageFilter(e.target.value)}
-                    aria-label="Filtrează jurnalul după etapă"
-                    className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-                  >
-                    <option value="Toate">Toate etapele</option>
-                    <option value="1">Etapa 1</option>
-                    <option value="2">Etapa 2</option>
-                    <option value="3">Etapa 3</option>
-                  </select>
-                  <div className="relative">
-                    <Search
-                      className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="search"
-                      value={auditSearch}
-                      onChange={(e) => setAuditSearch(e.target.value)}
-                      placeholder="Caută în jurnal..."
-                      aria-label="Caută în jurnalul de audit"
-                      className="h-10 w-52 rounded-lg border border-slate-200 bg-white pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={auditEntries.length === 0}
-                  onClick={handleExportAuditCsv}
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Exportă jurnal</span>
-                </button>
-              </div>
-
-              {auditEntries.length === 0 ? (
-                <div className="px-6 py-16 text-center">
-                  <p className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                    Jurnalul de audit este gol
-                  </p>
-                  <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-500 dark:text-slate-400">
-                    Evenimentele reale (rapoarte depuse, actualizări, exporturi și note de audit) vor fi înregistrate automat în ordine cronologică inversă.
-                  </p>
-                </div>
-              ) : filteredAudit.length === 0 ? (
-                <div className="px-6 py-12 text-center">
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Nicio intrare nu corespunde filtrului curent.
-                  </p>
-                </div>
-              ) : (
-                <ul className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
-                  {filteredAudit.map((entry) => (
-                    <li key={entry.id} className="px-6 py-4">
-                      <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
-                        <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                          {entry.actiune}{' '}
-                          <span className="font-normal text-slate-500 dark:text-slate-400">
-                            · {entry.stageId ? `Etapa ${entry.stageId}` : 'General'} · {entry.autor}
-                          </span>
-                        </p>
-                        <span className="font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap dark:text-slate-400">
-                          {formatTimestampRo(entry.timestamp)}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-                        {entry.detalii}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </div>
-        )}
-      </main>
-
-      <ReportModal
-        isOpen={isReportModalOpen}
-        onClose={() => {
-          setIsReportModalOpen(false);
-          setEditingReport(null);
-        }}
-        onSave={handleSaveReport}
-        defaultDayNumber={modalDefaultDay}
-        editingReport={editingReport}
-      />
-    </div>
+        <ReportModal
+          isOpen={isReportModalOpen}
+          onClose={() => {
+            setIsReportModalOpen(false);
+            setEditingReport(null);
+          }}
+          onSave={handleSaveModalReport}
+          defaultDayNumber={modalDefaultDay}
+          editingReport={editingReport}
+        />
+      </div>
     </MotionConfig>
   );
 }
