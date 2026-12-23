@@ -33,6 +33,7 @@ import {
   EXCLUDED_HOLIDAYS,
   G4_STAGES,
   PLAN_META,
+  STRATEGIC_KPI_DEFAULTS,
   formatTimestampRo,
   getCurrentWorkingDay,
   getElapsedWorkingDays,
@@ -60,13 +61,9 @@ const FADE_SLIDE_TRANSITION = {
   ease: [0.16, 1, 0.3, 1],
 };
 
-const DEFAULT_STAGE_DAYS = {
-  1: 30,
-  2: 15,
-  3: 0,
-};
+const DEFAULT_STAGE_DAYS = STRATEGIC_KPI_DEFAULTS.stageDays;
 
-const ETAPA_1_MEETINGS_PLANNED = 7;
+const ETAPA_1_MEETINGS_PLANNED = STRATEGIC_KPI_DEFAULTS.meetingsPlannedEtapa1;
 
 const NAV_ITEMS = [
   { id: 'prezentare', label: 'Prezentare' },
@@ -877,24 +874,28 @@ export default function Plan90Dashboard({
                         <td colSpan={5} className="px-6 py-5">
                           <div className="grid gap-6 md:grid-cols-12 md:pl-7">
                             <div className="md:col-span-5">
-                              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                                Interval operațional ({stage.cod})
-                              </p>
-                              <p className="mt-1 font-mono text-sm text-slate-800 tabular-nums dark:text-slate-200">
-                                Ziua {stage.ziStart} ({stage.dataStart}) — Ziua {stage.ziFinal} (
-                                {stage.dataFinal})
+                              <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                                Interval operațional ({stage.cod}):{' '}
+                                <span className="font-mono text-slate-900 tabular-nums dark:text-slate-100">
+                                  Ziua {stage.ziStart} ({stage.dataStart}) — Ziua {stage.ziFinal} ({stage.dataFinal})
+                                </span>
                               </p>
 
                               <div className="mt-4">
-                                <label
-                                  htmlFor={`stage-days-slider-${stage.id}`}
-                                  className="flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300"
-                                >
-                                  <span>Editează zilele parcurse</span>
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      document.getElementById(`stage-days-slider-${stage.id}`)?.focus()
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-blue-500/25 bg-blue-500/10 px-2.5 py-1 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-500/15 dark:border-blue-400/30 dark:bg-blue-500/15 dark:text-blue-300"
+                                  >
+                                    <span>Editează zilele parcurse</span>
+                                  </button>
                                   <span className="font-mono text-slate-900 tabular-nums dark:text-slate-100">
                                     {stage.zileParcurse} / {stage.zileLucratoare} zile
                                   </span>
-                                </label>
+                                </div>
                                 <div className="mt-2.5 flex items-center gap-2">
                                   <button
                                     type="button"
@@ -1151,7 +1152,7 @@ export default function Plan90Dashboard({
             </h1>
           </section>
 
-          {/* 5-Column KPI Strip — exact G4 context preserved */}
+          {/* 5-Column KPI Strip — exact strategic document values & live updates */}
           <section
             aria-label="Indicatori Plan G4"
             className="mb-8 grid grid-cols-2 rounded-2xl border border-slate-200/80 bg-white/85 shadow-sm backdrop-blur-md md:grid-cols-3 lg:grid-cols-5 dark:border-slate-800/80 dark:bg-slate-900/70"
@@ -1170,7 +1171,7 @@ export default function Plan90Dashboard({
                 </span>
               </p>
               <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                30 + 45 + 15
+                (30 + 45 + 15 lucrătoare)
               </p>
             </motion.div>
 
@@ -1180,15 +1181,14 @@ export default function Plan90Dashboard({
               transition={{ ...FADE_SLIDE_TRANSITION, delay: 0.04 }}
               className="border-b border-slate-200/80 p-5 md:border-r lg:border-b-0 dark:border-slate-800/80"
             >
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Progres</p>
-              <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
-                {totalZileParcurse}
-                <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                  /{PLAN_META.totalZile}
-                </span>
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Progres zile parcurse
+              </p>
+              <p className="mt-2 font-mono text-xl font-semibold tracking-tight text-slate-900 tabular-nums sm:text-2xl dark:text-slate-100">
+                {totalZileParcurse} / {PLAN_META.totalZile}
               </p>
               <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                {globalProgressPct}% alocat
+                ({globalProgressPct}%)
               </p>
             </motion.div>
 
@@ -1199,11 +1199,12 @@ export default function Plan90Dashboard({
               className="border-r border-b border-slate-200/80 p-5 lg:border-b-0 dark:border-slate-800/80"
             >
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Calendar</p>
-              <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
-                Ziua {elapsedTotal > 0 ? elapsedTotal : 1}
-              </p>
-              <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+              <p className="mt-2 font-mono text-lg font-semibold tracking-tight text-slate-900 tabular-nums sm:text-xl dark:text-slate-100">
+                Ziua {elapsedTotal > 0 ? elapsedTotal : 1} ·{' '}
                 {currentWorkingDay ? currentWorkingDay.displayDate : PLAN_META.displayStart}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Plan 21.12.2026 – 29.04.2027
               </p>
             </motion.div>
 
@@ -1214,16 +1215,15 @@ export default function Plan90Dashboard({
               className="border-b border-slate-200/80 p-5 md:border-r md:border-b-0 dark:border-slate-800/80"
             >
               <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Rapoarte depuse
+                Rapoarte zilnice depuse
               </p>
-              <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-900 tabular-nums dark:text-slate-100">
-                {reports.length}
-                <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                  /{PLAN_META.totalZile}
-                </span>
+              <p className="mt-2 font-mono text-xl font-semibold tracking-tight text-slate-900 tabular-nums sm:text-2xl dark:text-slate-100">
+                {reports.length} / {PLAN_META.totalZile}
               </p>
               <p className="mt-1 font-mono text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                {totalUniqueReportedDays} zile acoperite
+                {totalUniqueReportedDays === reports.length
+                  ? 'zile acoperite'
+                  : `${totalUniqueReportedDays} zile acoperite`}
               </p>
             </motion.div>
 

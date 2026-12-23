@@ -40,6 +40,11 @@ export interface UnifiedDailyReport {
   urmeazaMaine: string;
   createdAt: string;
   updatedAt?: string;
+  riskScore?: number | null;
+  riskConfidence?: number | null;
+  suggestedDepartment?: Department | null;
+  departmentConfidence?: number | null;
+  departmentAutoAssigned?: boolean;
 }
 
 export type AuditSeverity = 'Info' | 'Atenție' | 'Critic' | 'Validare';
@@ -82,6 +87,22 @@ export const PLAN_META = {
   displayStart: '21.12.2026',
   displayEnd: '29.04.2027',
   totalZile: 90,
+  horizonSummary: '90 zile (30 + 45 + 15 lucrătoare)',
+} as const;
+
+export const STRATEGIC_KPI_DEFAULTS = {
+  stageDays: {
+    1: 30,
+    2: 15,
+    3: 0,
+  } as Record<1 | 2 | 3, number>,
+  meetingsPlannedEtapa1: 7,
+  meetingsHeldInitial: 7,
+  demoCalendarLabel: 'Ziua 3 · 23.12.2026',
+  horizonLabel: '90 zile (30 + 45 + 15 lucrătoare)',
+  initialProgressLabel: '45 / 90 (50%)',
+  initialReportsLabel: '0 / 90 zile acoperite',
+  initialAuditCount: 0,
 } as const;
 
 export const EXCLUDED_HOLIDAYS: ReadonlyArray<{ iso: string; label: string }> = [
