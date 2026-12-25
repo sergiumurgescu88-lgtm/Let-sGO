@@ -1259,13 +1259,18 @@ Dacă nu există rezultate concludente sau actualizări recente clare, mențione
     }
   });
 
+  const resolvePlanPath = (): string => {
+    const configured = process.env.G4_PLAN_PATH?.trim();
+    return configured ? path.resolve(configured) : path.resolve(process.cwd(), "data", "g4_plan.json");
+  };
+
   app.get("/api/g4-plan", (_req: Request, res: Response) => {
-    const planPath = path.join(process.cwd(), "data", "g4_plan.json");
+    const planPath = resolvePlanPath();
 
     if (!fs.existsSync(planPath)) {
       res.status(404).json({
         error: "Planul G4 nu a fost găsit",
-        path: "./data/g4_plan.json",
+        path: planPath,
       });
       return;
     }
@@ -1277,7 +1282,7 @@ Dacă nu există rezultate concludente sau actualizări recente clare, mențione
     } catch (error) {
       console.error("Eroare la citirea planului:", error);
       res.status(500).json({
-        error: "Eroare la citirea planului",
+        error: "JSON corupt sau eroare la citirea planului",
         message: error instanceof Error ? error.message : "Eroare necunoscută",
       });
     }
@@ -1290,7 +1295,7 @@ Dacă nu există rezultate concludente sau actualizări recente clare, mențione
     process.env.G4_JWT_SECRET?.trim() || crypto.randomBytes(32).toString("hex");
   const DATA_DIR = path.resolve(process.cwd(), "data");
   const ADMIN_HASH_FILE = path.resolve(DATA_DIR, ".g4_admin_hash.json");
-  const PLAN_FILE_DATA = path.resolve(DATA_DIR, "g4_plan.json");
+  const PLAN_FILE_DATA = resolvePlanPath();
   const PLAN_FILE_ROOT = path.resolve(process.cwd(), "g4_plan.json");
   const LOGIN_ATTEMPTS = new Map<string, { count: number; resetAt: number }>();
 
@@ -1560,10 +1565,10 @@ Dacă nu există rezultate concludente sau actualizări recente clare, mențione
       return;
     }
 
-    if (!PLAN_FILE_DATA.startsWith(DATA_DIR + path.sep) || !fs.existsSync(PLAN_FILE_DATA)) {
+    if (!fs.existsSync(PLAN_FILE_DATA)) {
       res.status(404).json({
         error: "Planul G4 nu a fost găsit",
-        path: "./data/g4_plan.json",
+        path: PLAN_FILE_DATA,
       });
       return;
     }
@@ -1609,6 +1614,157 @@ Dacă nu există rezultate concludente sau actualizări recente clare, mențione
       res.status(500).json({
         error: "Eroare la actualizarea fișierului g4_plan.json",
         message: error instanceof Error ? error.message : "Eroare necunoscută",
+      });
+    }
+  });
+
+  // ---- amxtoday Trading Terminal: Real Yahoo Finance OHLCV proxy ----
+  const ALLOWED_TRADING_SYMBOLS = new Set(["GC=F", "BTC-USD", "EURUSD=X", "NQ=F"]);
+  const YAHOO_TIMEFRAME_MAP: Record<string, { interval: string; range: string }> = {
+    "1m": { interval: "1m", range: "1d" },
+    "5m": { interval: "5m", range: "5d" },
+    "15m": { interval: "15m", range: "5d" },
+    "1H": { interval: "60m", range: "1mo" },
+    "4H": { interval: "60m", range: "3mo" },
+    "1D": { interval: "1d", range: "6mo" },
+  };
+
+  app.get("/api/trading/candles", async (req: Request, res: Response) => {
+    const rawSymbol = typeof req.query.symbol === "string" ? req.query.symbol.trim() : "GC=F";
+    const symbol = ALLOWED_TRADING_SYMBOLS.has(rawSymbol) ? rawSymbol : "GC=F";
+    const rawTf = typeof req.query.timeframe === "string" ? req.query.timeframe.trim() : "15m";
+    const mapping = YAHOO_TIMEFRAME_MAP[rawTf] ?? YAHOO_TIMEFRAME_MAP["15m"];
+
+    const yahooUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+      symbol
+    )}?interval=${encodeURIComponent(mapping.interval)}&range=${encodeURIComponent(mapping.range)}`;
+
+    try {
+      const upstream = await fetch(yahooUrl, {
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; G4MarketsTerminal/1.0)" },
+      });
+
+      if (!upstream.ok) {
+        res.status(502).json({
+          error: `Upstream Yahoo Finance a răspuns cu status ${upstream.status}.`,
+        });
+        return;
+      }
+
+      const payload = (await upstream.json()) as {
+        chart?: {
+          result?: Array<{
+            meta?: {
+              symbol?: string;
+              currency?: string;
+              exchangeName?: string;
+              regularMarketPrice?: number;
+              chartPreviousClose?: number;
+              previousClose?: number;
+            };
+            timestamp?: number[];
+            indicators?: {
+              quote?: Array<{
+                open?: Array<number | null>;
+                high?: Array<number | null>;
+                low?: Array<number | null>;
+                close?: Array<number | null>;
+                volume?: Array<number | null>;
+              }>;
+            };
+          }>;
+        };
+      };
+
+      const result = payload.chart?.result?.[0];
+      const timestamps = result?.timestamp ?? [];
+      const quote = result?.indicators?.quote?.[0];
+      const opens = quote?.open ?? [];
+      const highs = quote?.high ?? [];
+      const lows = quote?.low ?? [];
+      const closes = quote?.close ?? [];
+      const volumes = quote?.volume ?? [];
+
+      const rawCandles: Array<{
+        time: number;
+        open: number;
+        high: number;
+        low: number;
+        close: number;
+        volume: number;
+      }> = [];
+
+      for (let i = 0; i < timestamps.length; i += 1) {
+        const t = timestamps[i];
+        const o = opens[i];
+        const h = highs[i];
+        const l = lows[i];
+        const c = closes[i];
+        const v = volumes[i] ?? 0;
+        if (
+          typeof t === "number" &&
+          typeof o === "number" &&
+          typeof h === "number" &&
+          typeof l === "number" &&
+          typeof c === "number"
+        ) {
+          rawCandles.push({
+            time: t,
+            open: Number(o.toFixed(symbol === "EURUSD=X" ? 5 : 2)),
+            high: Number(h.toFixed(symbol === "EURUSD=X" ? 5 : 2)),
+            low: Number(l.toFixed(symbol === "EURUSD=X" ? 5 : 2)),
+            close: Number(c.toFixed(symbol === "EURUSD=X" ? 5 : 2)),
+            volume: typeof v === "number" && Number.isFinite(v) ? v : 0,
+          });
+        }
+      }
+
+      // Aggregate 60m into 4H bars when requested
+      let candles = rawCandles;
+      if (rawTf === "4H" && rawCandles.length > 0) {
+        const bucketMap = new Map<number, (typeof rawCandles)[number]>();
+        for (const c of rawCandles) {
+          const bucketTime = Math.floor(c.time / 14400) * 14400;
+          const prev = bucketMap.get(bucketTime);
+          if (!prev) {
+            bucketMap.set(bucketTime, { ...c, time: bucketTime });
+          } else {
+            prev.high = Math.max(prev.high, c.high);
+            prev.low = Math.min(prev.low, c.low);
+            prev.close = c.close;
+            prev.volume += c.volume;
+          }
+        }
+        candles = Array.from(bucketMap.values()).sort((a, b) => a.time - b.time);
+      }
+
+      const lastClose = candles.length > 0 ? candles[candles.length - 1].close : null;
+      const regularMarketPrice =
+        typeof result?.meta?.regularMarketPrice === "number"
+          ? result.meta.regularMarketPrice
+          : lastClose;
+      const prevClose =
+        result?.meta?.chartPreviousClose ?? result?.meta?.previousClose ?? lastClose;
+      const changePct =
+        regularMarketPrice !== null && prevClose && prevClose > 0
+          ? Number((((regularMarketPrice - prevClose) / prevClose) * 100).toFixed(2))
+          : 0;
+
+      res.setHeader("Cache-Control", "no-cache");
+      res.json({
+        symbol,
+        timeframe: rawTf,
+        currency: result?.meta?.currency ?? "USD",
+        exchangeName: result?.meta?.exchangeName ?? "Yahoo Finance",
+        regularMarketPrice,
+        changePct,
+        candles: candles.slice(-180),
+        fetchedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error("Eroare proxy Yahoo Finance:", error);
+      res.status(502).json({
+        error: "Nu am putut prelua datele de piață de la Yahoo Finance.",
       });
     }
   });

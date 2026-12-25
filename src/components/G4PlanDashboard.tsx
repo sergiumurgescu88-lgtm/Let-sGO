@@ -771,16 +771,16 @@ export default function G4PlanDashboard({ externalIsDark }: G4PlanDashboardProps
 
           {/* Visual Timeline with Progress Bars per Week */}
           <div className="rounded-2xl border border-slate-200/80 bg-white/85 p-5 shadow-xs backdrop-blur-md md:p-6 dark:border-slate-800 dark:bg-slate-900/75">
-            <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
+            <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between">
               <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                 Timeline vizual (13 săptămâni)
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Apasă pe o săptămână pentru a marca finalizarea etapelor planificate.
+                Glisează orizontal pe mobil sau apasă pe bifă pentru a marca finalizarea.
               </p>
             </div>
 
-            <div className="space-y-4">
+            <div className="-mx-2 flex snap-x snap-mandatory gap-3 overflow-x-auto px-2 pb-2 md:mx-0 md:flex-col md:gap-4 md:overflow-visible md:px-0 md:pb-0">
               {plan.timeline.map((item) => {
                 const isManuallyDone = Boolean(completedWeeks[item.week]);
                 const calendarPct = computeCalendarWeekProgress(plan.meta.startDate, item.week);
@@ -789,7 +789,7 @@ export default function G4PlanDashboard({ externalIsDark }: G4PlanDashboardProps
                 return (
                   <div
                     key={item.week}
-                    className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 transition-colors dark:border-slate-800 dark:bg-slate-950/50"
+                    className="w-[82vw] max-w-[330px] shrink-0 snap-start rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 transition-colors md:w-full md:max-w-none md:shrink dark:border-slate-800 dark:bg-slate-950/50"
                   >
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex items-center gap-3">
@@ -798,19 +798,19 @@ export default function G4PlanDashboard({ externalIsDark }: G4PlanDashboardProps
                           onClick={() => toggleWeekCompleted(item.week)}
                           aria-pressed={isManuallyDone}
                           aria-label={`Marchează săptămâna ${item.week} ca finalizată`}
-                          className={`inline-flex h-8 w-8 min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded-lg border transition-colors ${
+                          className={`inline-flex h-11 min-h-[44px] w-11 min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors ${
                             isManuallyDone
                               ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500'
                               : 'border-slate-300 bg-white text-transparent hover:border-blue-500 dark:border-slate-600 dark:bg-slate-900'
                           }`}
                         >
-                          <Check className="h-4 w-4" aria-hidden="true" />
+                          <Check className="h-5 w-5" aria-hidden="true" />
                         </button>
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                             Săptămâna {item.week}
                           </p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                          <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                             Responsabil: {item.responsible}
                           </p>
                         </div>
@@ -832,11 +832,11 @@ export default function G4PlanDashboard({ externalIsDark }: G4PlanDashboardProps
                       />
                     </div>
 
-                    <ul className="mt-3 grid grid-cols-1 gap-1.5 text-xs text-slate-700 sm:grid-cols-3 dark:text-slate-300">
+                    <ul className="mt-3 grid grid-cols-1 gap-1.5 text-sm text-slate-700 sm:grid-cols-3 md:text-xs dark:text-slate-300">
                       {item.actions.map((action, idx) => (
                         <li key={idx} className="flex items-start gap-2">
                           <span
-                            className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400 dark:bg-slate-500"
+                            className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400 dark:bg-slate-500"
                             aria-hidden="true"
                           />
                           <span>{action}</span>

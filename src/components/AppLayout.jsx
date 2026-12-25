@@ -195,6 +195,7 @@ export default function AppLayout() {
           tabId={activeTab}
           filterOpen={filterOpen}
           refreshSignal={refreshSignal}
+          isDark={isDark}
         />
       );
     }
