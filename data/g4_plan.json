@@ -518,10 +518,22 @@
     }
   ],
   "action_items_post_meeting": {
-    "source": "Slide 14 (text nefurnizat încă — completare necesară fără date inventate)",
-    "status": "awaiting_source",
-    "sergiu": [],
-    "ionut_echipa_g4": []
+    "source": "Slide 14",
+    "status": "ready",
+    "sergiu": [
+      "Ticket Trustpilot, după confirmare.",
+      "5 template-uri de email neutre.",
+      "Trigger-e de invitare în dashboard.",
+      "Flag-uri de risc, după aprobare.",
+      "Monitorizare prin Hermes."
+    ],
+    "ionut_echipa_g4": [
+      "Oprirea voucherului, azi.",
+      "Acces DNS și date traderi (GDPR).",
+      "Confirmarea bugetului lunar.",
+      "Structura G4Markets / G4Trade.",
+      "Statutul licenței."
+    ]
   },
   "budget": {
     "monthly": {
