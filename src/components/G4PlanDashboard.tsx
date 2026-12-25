@@ -1458,7 +1458,69 @@ export default function G4PlanDashboard({ externalIsDark }: G4PlanDashboardProps
             )}
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/85 shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/75">
+          {/* Mobile stacked vertical cards (zero horizontal scroll at 375px) */}
+          <div className="space-y-3 md:hidden">
+            {effectiveDecisions.map((decision) => {
+              const meta = getDecisionStatusMeta(decision.status);
+              const StatusIcon = meta.Icon;
+              const isChecked = decision.status === 'approved';
+
+              return (
+                <article
+                  key={decision.id}
+                  className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/80"
+                >
+                  <div className="flex items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleDecisionCheckbox(decision.id, decision.status)}
+                      aria-label={`Marchează decizia "${decision.decision}" ca aprobată`}
+                      className="mt-1 h-5 w-5 shrink-0 cursor-pointer rounded border-slate-300 accent-emerald-600 dark:border-slate-600 dark:accent-emerald-500"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={`text-sm font-semibold text-slate-900 dark:text-slate-100 ${
+                          isChecked ? 'line-through opacity-75' : ''
+                        }`}
+                      >
+                        <span className="mr-1.5 font-mono text-xs text-slate-400">
+                          0{decision.id}
+                        </span>
+                        {decision.decision}
+                      </p>
+                      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                        {decision.who} · <span className="font-mono text-xs">{decision.deadline}</span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold ${meta.className}`}
+                    >
+                      <StatusIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{meta.label}</span>
+                    </span>
+                    <select
+                      value={decision.status}
+                      onChange={(e) =>
+                        setDecisionStatus(decision.id, e.target.value as DecisionStatus)
+                      }
+                      aria-label={`Schimbă statusul pentru "${decision.decision}"`}
+                      className="h-11 min-h-[44px] cursor-pointer rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                    >
+                      <option value="pending">pending</option>
+                      <option value="approved">approved</option>
+                      <option value="rejected">rejected</option>
+                    </select>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white/85 shadow-xs backdrop-blur-md md:block dark:border-slate-800 dark:bg-slate-900/75">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[680px] border-collapse text-left">
                 <thead className="border-b border-slate-200/80 bg-slate-50/90 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
@@ -1559,7 +1621,41 @@ export default function G4PlanDashboard({ externalIsDark }: G4PlanDashboardProps
               Riscuri și măsuri de reducere ({plan.risk_mitigation.length})
             </h2>
 
-            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/85 shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/75">
+            {/* Mobile stacked vertical cards */}
+            <div className="space-y-3 md:hidden">
+              {plan.risk_mitigation.map((item) => {
+                const probClass =
+                  item.probability === 'Mare'
+                    ? 'bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-300'
+                    : item.probability === 'Medie'
+                    ? 'bg-yellow-100 text-yellow-800 dark:bg-amber-500/20 dark:text-amber-300'
+                    : 'bg-blue-100 text-blue-800 dark:bg-blue-500/20 dark:text-blue-300';
+                return (
+                  <article
+                    key={item.id}
+                    className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/80"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <span className="mr-1.5 font-mono text-xs text-slate-400">
+                          0{item.id}
+                        </span>
+                        {item.risk}
+                      </p>
+                      <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-semibold ${probClass}`}>
+                        {item.probability}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                      {item.mitigation}
+                    </p>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* Desktop table */}
+            <div className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white/85 shadow-xs backdrop-blur-md md:block dark:border-slate-800 dark:bg-slate-900/75">
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[640px] border-collapse text-left">
                   <thead className="border-b border-slate-200/80 bg-slate-50/90 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
@@ -1678,7 +1774,7 @@ export default function G4PlanDashboard({ externalIsDark }: G4PlanDashboardProps
                   Logică de integrare: Hermes &amp; Admin Panel
                 </h2>
               </div>
-              <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
+              <p className="break-all font-mono text-xs text-slate-500 dark:text-slate-400">
                 {plan.system_logic.source_of_truth}
               </p>
             </div>
@@ -1797,8 +1893,37 @@ export default function G4PlanDashboard({ externalIsDark }: G4PlanDashboardProps
               </div>
             </div>
 
-            {/* Contracte API */}
-            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/85 shadow-xs backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/75">
+            {/* Contracte API — stacked cards on mobile, table on md+ */}
+            <div className="space-y-3 md:hidden">
+              {plan.system_logic.api_contracts.map((api) => (
+                <article
+                  key={`${api.method}-${api.endpoint}-m`}
+                  className="rounded-2xl border border-slate-200/80 bg-white/90 p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/80"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <code className="break-all font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      <span className="mr-1.5 font-bold text-blue-700 dark:text-blue-400">
+                        {api.method}
+                      </span>
+                      {api.endpoint}
+                    </code>
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                        api.status === 'implemented'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                          : 'bg-yellow-100 text-yellow-800 dark:bg-amber-500/20 dark:text-amber-300'
+                      }`}
+                    >
+                      {api.status === 'implemented' ? 'Implementat' : 'Planificat VPS'}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-700 dark:text-slate-300">{api.purpose}</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Auth: {api.auth}</p>
+                </article>
+              ))}
+            </div>
+
+            <div className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white/85 shadow-xs backdrop-blur-md md:block dark:border-slate-800 dark:bg-slate-900/75">
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[700px] border-collapse text-left">
                   <thead className="border-b border-slate-200/80 bg-slate-50/90 text-xs font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-400">
