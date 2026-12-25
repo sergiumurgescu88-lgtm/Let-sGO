@@ -9,8 +9,11 @@ import {
   Moon,
   ShieldAlert,
   Sun,
+  Target,
 } from 'lucide-react';
 import Plan90Dashboard from './Plan90Dashboard';
+import G4PlanDashboard from './G4PlanDashboard';
+import G4PlanAdmin from './G4PlanAdmin';
 import G4AiAssistant from './G4AiAssistant';
 import LoginGate from './LoginGate';
 
@@ -26,6 +29,7 @@ const SESSION_UNLOCK_KEY = 'g4_amx_session_unlocked';
  */
 const NAV_TABS = [
   { id: 'prezentare', label: 'Prezentare', Icon: LayoutDashboard },
+  { id: 'strategic', label: 'Plan G4', Icon: Target },
   { id: 'etape', label: 'Etape', Icon: Calendar },
   { id: 'raportare', label: 'Raportare', Icon: FileText },
   { id: 'audit', label: 'Audit', Icon: ShieldAlert },
@@ -62,6 +66,7 @@ function getInitialAuth() {
 export default function AppLayout() {
   const [isAuthenticated, setIsAuthenticated] = useState(getInitialAuth);
   const [activeTab, setActiveTab] = useState('prezentare');
+  const [strategicMode, setStrategicMode] = useState('view');
   const [openNewReportSignal, setOpenNewReportSignal] = useState(0);
   const [isDark, setIsDark] = useState(getInitialTheme);
 
@@ -202,15 +207,59 @@ export default function AppLayout() {
           </div>
         </header>
 
-        {/* Main Content Area — p-4 on mobile, md:p-8 on desktop inside Plan90Dashboard */}
+        {/* Main Content Area — p-4 on mobile, md:p-8 on desktop inside Plan90Dashboard / G4PlanDashboard */}
         <div className="flex-1">
-          <Plan90Dashboard
-            externalTab={activeTab}
-            onTabChange={setActiveTab}
-            externalIsDark={isDark}
-            hideHeader
-            openNewReportSignal={openNewReportSignal}
-          />
+          {activeTab === 'strategic' ? (
+            <div>
+              <div className="mx-auto flex max-w-7xl justify-end px-4 pt-4 md:px-8 md:pt-6">
+                <div
+                  role="tablist"
+                  aria-label="Mod afișare Plan G4"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-white/80 p-1 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/80"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={strategicMode === 'view'}
+                    onClick={() => setStrategicMode('view')}
+                    className={`min-h-[34px] cursor-pointer whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      strategicMode === 'view'
+                        ? 'bg-slate-900 text-white dark:bg-blue-600'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    Plan Strategic
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={strategicMode === 'admin'}
+                    onClick={() => setStrategicMode('admin')}
+                    className={`min-h-[34px] cursor-pointer whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      strategicMode === 'admin'
+                        ? 'bg-slate-900 text-white dark:bg-blue-600'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    Admin Panel
+                  </button>
+                </div>
+              </div>
+              {strategicMode === 'admin' ? (
+                <G4PlanAdmin />
+              ) : (
+                <G4PlanDashboard externalIsDark={isDark} />
+              )}
+            </div>
+          ) : (
+            <Plan90Dashboard
+              externalTab={activeTab}
+              onTabChange={setActiveTab}
+              externalIsDark={isDark}
+              hideHeader
+              openNewReportSignal={openNewReportSignal}
+            />
+          )}
         </div>
 
         {/* Mobile Bottom Navigation Bar — Fixed Glass with animated layoutId indicator */}
@@ -218,7 +267,7 @@ export default function AppLayout() {
           aria-label="Navigare principală mobilă"
           className="fixed inset-x-0 bottom-0 z-40 border-t border-white/20 bg-white/80 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_30px_rgba(15,23,42,0.08)] ring-1 ring-slate-900/5 backdrop-blur-xl transition-colors duration-300 md:hidden dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-[0_-8px_30px_rgba(0,0,0,0.35)] dark:ring-white/5"
         >
-          <div className="grid grid-cols-4 px-2 py-1.5">
+          <div className="grid grid-cols-5 px-1.5 py-1.5">
             {NAV_TABS.map(({ id, label, Icon }) => {
               const isActive = activeTab === id;
               return (

@@ -45,6 +45,7 @@ const INITIAL_ALERTS = [
 ];
 
 const QUICK_COMMANDS = [
+  { cmd: '/plan status', label: '/plan status' },
   { cmd: '/status', label: '/status' },
   { cmd: '/raport', label: '/raport' },
   { cmd: '/risc', label: '/risc' },
@@ -149,13 +150,13 @@ function buildSimulatedResponse(rawCommand, context) {
   if (cmd === '/help') {
     return {
       type: 'info',
-      text: 'ℹ️ HERMES [COMENZI]: /status · /raport · /risc · /compliance · /research · /urgente · /clear · /help',
+      text: 'ℹ️ HERMES [COMENZI]: /plan status · /plan approve <id> · /plan reject <id> · /plan pending <id> · /status · /raport · /risc · /compliance · /research · /urgente · /clear · /help',
     };
   }
 
   return {
     type: 'risk',
-    text: `✖ HERMES: Comandă necunoscută "${rawCommand.trim()}". Încearcă /status, /raport, /risc, /compliance, /urgente sau /help.`,
+    text: `✖ HERMES: Comandă necunoscută "${rawCommand.trim()}". Încearcă /plan status, /status, /raport, /risc, /compliance, /urgente sau /help.`,
   };
 }
 
@@ -273,6 +274,127 @@ export default function HermesRiskWidget({
     });
   };
 
+  const runPlanCommand = async (rawCommand) => {
+    const match = /^\/plan(?:\s+(status|approve|reject|pending)(?:\s+(\d+))?)?$/i.exec(
+      rawCommand.trim()
+    );
+    const nowTs = getTimeStamp();
+    const userEntry = {
+      id: `h-plan-cmd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type: 'command',
+      timestamp: nowTs,
+      text: `> ${rawCommand.trim()}`,
+    };
+
+    if (!match) {
+      setAlerts((prev) => [
+        ...prev,
+        userEntry,
+        {
+          id: `h-plan-help-${Date.now()}`,
+          type: 'info',
+          timestamp: nowTs,
+          text: 'ℹ️ Comenzi /plan disponibile: /plan status · /plan approve <id> · /plan reject <id> · /plan pending <id>',
+        },
+      ]);
+      return;
+    }
+
+    const sub = (match[1] || 'status').toLowerCase();
+    const targetId = match[2] ? Number(match[2]) : null;
+
+    setAlerts((prev) => [...prev, userEntry]);
+
+    try {
+      const response = await fetch('/api/g4-plan', { cache: 'no-cache' });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} la citirea /api/g4-plan`);
+      }
+      const data = await response.json();
+      const decisions = Array.isArray(data.decisions) ? data.decisions : [];
+
+      if (sub === 'status') {
+        const iconMap = { approved: '✅', rejected: '❌', pending: '⏳' };
+        const approved = decisions.filter((d) => d.status === 'approved').length;
+        const pending = decisions.filter((d) => d.status === 'pending').length;
+        const rejected = decisions.filter((d) => d.status === 'rejected').length;
+        const lines = decisions.map(
+          (d) => `${iconMap[d.status] || '•'} #${d.id} [${d.status}] ${d.decision} (${d.who} · ${d.deadline})`
+        );
+
+        setAlerts((prev) => [
+          ...prev,
+          {
+            id: `h-plan-status-${Date.now()}`,
+            type: 'info',
+            timestamp: getTimeStamp(),
+            text: `📋 HERMES [/plan status] · Aprobate: ${approved} · În așteptare: ${pending} · Respinse: ${rejected}\n${lines.join('\n')}`,
+          },
+        ]);
+        return;
+      }
+
+      if (!targetId) {
+        setAlerts((prev) => [
+          ...prev,
+          {
+            id: `h-plan-err-${Date.now()}`,
+            type: 'compliance',
+            timestamp: getTimeStamp(),
+            text: `⚠️ Lipsește ID-ul deciziei. Exemplu: /plan ${sub} 3`,
+          },
+        ]);
+        return;
+      }
+
+      const target = decisions.find((d) => d.id === targetId);
+      if (!target) {
+        setAlerts((prev) => [
+          ...prev,
+          {
+            id: `h-plan-404-${Date.now()}`,
+            type: 'risk',
+            timestamp: getTimeStamp(),
+            text: `✖ Decizia #${targetId} nu a fost găsită în g4_plan.json.`,
+          },
+        ]);
+        return;
+      }
+
+      const actionLabel = {
+        approve: 'approved',
+        reject: 'rejected',
+        pending: 'pending',
+      }[sub];
+
+      const actionRo = {
+        approve: 'aprobată',
+        reject: 'respinsă',
+        pending: 'pusă în așteptare',
+      }[sub];
+
+      setAlerts((prev) => [
+        ...prev,
+        {
+          id: `h-plan-prop-${Date.now()}`,
+          type: 'compliance',
+          timestamp: getTimeStamp(),
+          text: `🛡️ GUARDRAIL [PROPOSE ONLY]: Decizia #${target.id} („${target.decision}”) este propusă ca "${actionLabel}" (${actionRo}). Pentru scriere în g4_plan.json, confirmă în tab-ul Plan G4 → Admin Panel (necesită JWT admin) sau trimite comanda pe botul Telegram autorizat de pe VPS (scripts/hermesPlanCommands.js).`,
+        },
+      ]);
+    } catch (err) {
+      setAlerts((prev) => [
+        ...prev,
+        {
+          id: `h-plan-fail-${Date.now()}`,
+          type: 'risk',
+          timestamp: getTimeStamp(),
+          text: `✖ HERMES [/plan]: ${err instanceof Error ? err.message : 'Eroare la citirea planului G4.'}`,
+        },
+      ]);
+    }
+  };
+
   const runCommand = (rawInput) => {
     const trimmed = rawInput.trim();
     if (!trimmed) return;
@@ -281,6 +403,12 @@ export default function HermesRiskWidget({
     if (lower === '/clear') {
       setAlerts([]);
       setCommand('');
+      return;
+    }
+
+    if (lower === '/plan' || lower.startsWith('/plan ')) {
+      setCommand('');
+      runPlanCommand(trimmed);
       return;
     }
 

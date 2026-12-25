@@ -1,0 +1,756 @@
+{
+  "meta": {
+    "title": "Planul G4 90 Zile",
+    "source": "Prezentarea G4 Markets",
+    "periodLabel": "21.12.2026 – 29.04.2027",
+    "startDate": "2026-12-21",
+    "endDate": "2027-04-29",
+    "workingDays": 90,
+    "excludedHolidaysCount": 4,
+    "holidays": ["2026-12-25", "2027-01-01", "2027-01-06", "2027-01-07"],
+    "holidayLabels": ["25.12", "01.01", "06.01", "07.01"]
+  },
+  "overview": {
+    "startingPoint": {
+      "trustpilot": {
+        "deletedReviews": "100+",
+        "cause": "Voucher de 50€"
+      },
+      "wikifx": {
+        "g4Markets": {
+          "score": 1.94,
+          "maxScore": 10
+        },
+        "g4Trade": {
+          "score": 1.71,
+          "maxScore": 10,
+          "regulationScore": "0/10"
+        }
+      }
+    },
+    "technicalFoundation": {
+      "dashboard": "sergiugold.online",
+      "tabsCount": 18,
+      "highlightedTabs": [
+        "Trading",
+        "Analytics",
+        "Risk Lab",
+        "Backtester",
+        "Saved Configs",
+        "Live Stream"
+      ],
+      "dataSources": [
+        "cTrader Open API",
+        "Yahoo Finance GC=F"
+      ]
+    },
+    "budget": {
+      "monthly": {
+        "label": "300-450$",
+        "minUsd": 300,
+        "maxUsd": 450,
+        "items": [
+          {
+            "name": "Trustpilot",
+            "estimate": "~200$"
+          },
+          {
+            "name": "Email",
+            "estimate": "~50$"
+          },
+          {
+            "name": "AI Anthropic",
+            "estimate": "50-200$"
+          }
+        ]
+      },
+      "oneTime": {
+        "name": "Dezvoltare Risk Flags",
+        "label": "5.000-8.000$",
+        "minUsd": 5000,
+        "maxUsd": 8000,
+        "requiresSeparateApproval": true,
+        "note": "Necesită aprobare distinctă"
+      }
+    }
+  },
+  "urgencies": [
+    {
+      "id": 1,
+      "title": "Licența FSCA 47701",
+      "status": "critical",
+      "description": "Trebuie ascunsă/eliminată de pe site până la validarea Legal",
+      "actions": [
+        "Eradicare din footer, header, About Us",
+        "Înlocuire cu text neutru: 'Operăm în conformitate cu standardele internaționale'",
+        "Confirmare scrisă de la Ionuț/Legal"
+      ],
+      "deadline": "2026-12-26",
+      "responsible": "Sergiu + Ionuț"
+    },
+    {
+      "id": 2,
+      "title": "Clauze T&C (Anti-Martingale, Anti-Moonshot, Anti-Farming)",
+      "status": "high",
+      "tcGaps": [
+        {
+          "id": 1,
+          "ruleKey": "third_party_remote_access",
+          "gap": "Acces terț (AnyDesk/TeamViewer)",
+          "risk": "Fraudă/AML",
+          "solution": "Interdicție explicită, Hard Breach",
+          "enforcement": "hard_breach",
+          "hermesCheck": "Detectare sesiuni/acces remote terț sau IP-uri/dispozitive incongruente"
+        },
+        {
+          "id": 2,
+          "ruleKey": "fragmented_correlated_positions",
+          "gap": "Poziții fragmentate",
+          "risk": "Risc real 5% mascat",
+          "solution": "Max 2% risc combinat pe active corelate",
+          "enforcement": "risk_cap",
+          "maxCombinedRiskPercent": 2,
+          "hermesCheck": "Agregare expunere combinată pe active corelate față de pragul de 2%"
+        },
+        {
+          "id": 3,
+          "ruleKey": "ignored_previous_accounts",
+          "gap": "Conturi anterioare ignorate",
+          "risk": "Boți care cumpără cont după cont",
+          "solution": "Istoricul contează la conturile noi",
+          "enforcement": "history_check",
+          "hermesCheck": "Verificare corelație și istoric încălcări la deschiderea de conturi noi"
+        },
+        {
+          "id": 4,
+          "ruleKey": "vague_churning_gambling",
+          "gap": "Churning/gambling vag",
+          "risk": "Breach în sub 48h",
+          "solution": "Definiție clară cu indicatori și refuz la vânzare",
+          "enforcement": "sale_refusal",
+          "hermesCheck": "Evaluare indicatori obiectivi de churning/gambling și tipar de breach < 48h"
+        },
+        {
+          "id": 5,
+          "ruleKey": "missing_compliance_interviews",
+          "gap": "Fără interviuri de compliance",
+          "risk": "Boți și conturi administrate de terți",
+          "solution": "Interviu obligatoriu înainte de payout",
+          "enforcement": "payout_gate",
+          "hermesCheck": "Blocare etapă payout până la confirmarea interviului de compliance"
+        },
+        {
+          "id": 6,
+          "ruleKey": "no_trade_cancellation_right",
+          "gap": "Fără drept de anulare",
+          "risk": "Exploatare latență",
+          "solution": "Drept de reclasificare și anulare a tranzacțiilor",
+          "enforcement": "trade_reclassification",
+          "hermesCheck": "Marcare anomalii de execuție/latență pentru reclasificare sau anulare"
+        }
+      ],
+      "additionalClauses": [
+        {
+          "id": "anti-martingale",
+          "ruleKey": "anti_martingale",
+          "name": "Anti-Martingale",
+          "rule": "Fără mediere în pierdere fără setup nou cu stop propriu.",
+          "hermesParameter": {
+            "forbidLossAveragingWithoutNewStop": true
+          }
+        },
+        {
+          "id": "anti-moonshot",
+          "ruleKey": "anti_moonshot",
+          "name": "Anti-Moonshot",
+          "rule": "Lot max 3x media ultimelor 10 tranzacții.",
+          "hermesParameter": {
+            "maxLotMultiplierVsLast10Avg": 3,
+            "lookbackTrades": 10
+          }
+        },
+        {
+          "id": "anti-farming",
+          "ruleKey": "anti_farming",
+          "name": "Anti-Farming",
+          "rule": "Max 300.000$ capital simulat agregat pe persoană/grup afiliat.",
+          "hermesParameter": {
+            "maxAggregateSimulatedCapitalUsd": 300000,
+            "scope": "person_or_affiliated_group"
+          }
+        }
+      ],
+      "implementationPhases": [
+        {
+          "phase": 1,
+          "window": "0-30 zile",
+          "title": "Aprobare și integrare în T&C",
+          "cost": "0$ dezvoltare"
+        },
+        {
+          "phase": 2,
+          "window": "30-90 zile",
+          "title": "Flag-uri automate în backend",
+          "cost": "5k-8k$"
+        },
+        {
+          "phase": 3,
+          "window": "Peste 90 zile",
+          "title": "Modul de interviu și monitorizare în timp real",
+          "cost": "de definit după Faza 2"
+        }
+      ],
+      "phases": [
+        {
+          "phase": 1,
+          "name": "Soft Flags & Monitorizare",
+          "days": "1-30",
+          "description": "Hermes înregistrează warnings, dashboard arată badge galben, email neutru",
+          "actions": [
+            "Backend nu blochează trade-ul",
+            "Hermes înregistrează 'Warning' în baza de date",
+            "Dashboard Admin: cont cu badge galben 'Atenție: Comportament Martingale'",
+            "Email automat: 'Am observat o volatilitate neobișnuită...'"
+          ]
+        },
+        {
+          "phase": 2,
+          "name": "Hard Breach & Blocare",
+          "days": "31-90",
+          "description": "După aprobarea Legal, logica Hermes devine activă, blochează trade-uri care încalcă regulile",
+          "actions": [
+            "Actualizare T&C cu noile clauze",
+            "Modal la login: 'Am actualizat Termenii și Condițiile'",
+            "Backend respinge execuția trade-ului sau închide poziția instant",
+            "Cont marcat ca 'Hard Breach' (suspendat)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Trustpilot & Reconstrucția Reputației",
+      "status": "high",
+      "targets": {
+        "30days": "50 review-uri",
+        "90days": "200 review-uri, rating 4.5+",
+        "6months": "500+ review-uri, rating 4.7+"
+      },
+      "solutions": [
+        {
+          "name": "Trigger-e Automate în Dashboard",
+          "description": "Email neutru trimis automat în 4 momente: post-payout, post-support, finalizare challenge, 30 zile de la activare",
+          "math": "500 utilizatori × 10-15% rate = 50-75 review-uri/lună"
+        },
+        {
+          "name": "Protocol Răspuns 24h",
+          "description": "Hermes monitorizează zilnic, la review 1-2 stele trimite alertă Telegram, echipa Support răspunde cu template pre-aprobat",
+          "impact": "20-30% din utilizatori își editează review-ul de la 1 stea la 3-4 stele"
+        },
+        {
+          "name": "Widget Trustpilot în Footer",
+          "description": "Widget mic, neutru, care arată că ascultăm feedback-ul"
+        }
+      ]
+    }
+  ],
+  "wikifx": {
+    "currentScore": 1.94,
+    "targetScore": 4.0,
+    "solutions": [
+      {
+        "name": "Revendicare Profil Oficial",
+        "category": "Business",
+        "currentScore": 2,
+        "targetScore": 4,
+        "actions": ["Completare formular 'Claim Profile' cu acte oficiale"]
+      },
+      {
+        "name": "Documentare Software Propriu",
+        "category": "Software",
+        "currentScore": 4,
+        "targetScore": 7,
+        "actions": [
+          "Adăugare capturi de ecran și descrieri tehnice pentru:",
+          "Whale Radar",
+          "Backtester cu Saved Configs",
+          "Sistemul de Alertă Hermes"
+        ]
+      },
+      {
+        "name": "Campanie Review-uri WikiFX",
+        "category": "Reputație",
+        "actions": ["Link discret în dashboard: 'Ajută-ne să ne îmbunătățim transparența pe WikiFX'"]
+      }
+    ]
+  },
+  "trustpilot_strategy": {
+    "benchmarks": [
+      {
+        "brand": "FTMO",
+        "rating": 4.8,
+        "reviews": "55k+"
+      },
+      {
+        "brand": "FundingPips",
+        "rating": 4.5,
+        "reviews": "78k+"
+      },
+      {
+        "brand": "The5ers",
+        "rating": 4.6,
+        "reviews": "12k+"
+      }
+    ],
+    "targets": [
+      {
+        "horizon": "30 zile",
+        "reviews": "50 review-uri",
+        "rating": "de urmărit"
+      },
+      {
+        "horizon": "90 zile",
+        "reviews": "200 review-uri",
+        "rating": "4.5+"
+      },
+      {
+        "horizon": "6 luni",
+        "reviews": "500+ review-uri",
+        "rating": "4.7+"
+      }
+    ],
+    "invitationRules": {
+      "allowedTriggers": [
+        {
+          "key": "challenge_completed",
+          "description": "După încheierea unui challenge (trecut sau picat)"
+        },
+        {
+          "key": "payout_resolved",
+          "description": "După soluționarea unui payout (aprobat sau respins)"
+        },
+        {
+          "key": "support_ticket_closed",
+          "description": "După închiderea unui tichet de support"
+        },
+        {
+          "key": "thirty_days_active",
+          "description": "La 30 de zile de la activare"
+        }
+      ],
+      "neutralText": "cum a fost experiența ta?",
+      "incentivesAllowed": false,
+      "incentivesPolicy": "ZERO recompense",
+      "requireNeutralTone": true
+    }
+  },
+  "wikifx_strategy": {
+    "currentBreakdown": {
+      "reglementare": 0,
+      "controlRisc": 1.81,
+      "software": 4,
+      "business": "~2",
+      "reputatie": 0
+    },
+    "targetScore": ">4.0",
+    "actionPlan": [
+      {
+        "step": 1,
+        "action": "Revendicăm profilul cu actele firmei."
+      },
+      {
+        "step": 2,
+        "action": "Completăm profilul integral (menționăm explicit: Whale Radar, Backtester cu Saved Configs, Sistemul de Alertă Hermes pentru a crește scorul la Software).",
+        "softwareHighlights": [
+          "Whale Radar",
+          "Backtester cu Saved Configs",
+          "Sistemul de Alertă Hermes"
+        ]
+      },
+      {
+        "step": 3,
+        "action": "Colectăm review-uri fără recompense.",
+        "incentivesAllowed": false
+      },
+      {
+        "step": 4,
+        "action": "Răspundem la cele negative în sub 24h.",
+        "maxResponseHours": 24
+      }
+    ]
+  },
+  "timeline": [
+    {
+      "week": "1",
+      "actions": [
+        "Stop voucher",
+        "Ticket Trustpilot",
+        "Ștergere FSCA 47701 de pe site"
+      ],
+      "responsible": "Ionut + Sergiu"
+    },
+    {
+      "week": "2",
+      "actions": [
+        "Acces DNS",
+        "Cont Trustpilot Business",
+        "Trimitere documente revendicare WikiFX"
+      ],
+      "responsible": "IT"
+    },
+    {
+      "week": "3-4",
+      "actions": [
+        "Aprobare clauze T&C",
+        "Activare trigger-e automate email Trustpilot",
+        "Implementare 'Soft Flags' în backend"
+      ],
+      "responsible": "Ionut + Legal + Sergiu"
+    },
+    {
+      "week": "5-8",
+      "actions": [
+        "Actualizare T&C cu noile clauze",
+        "Activare 'Hard Breach' după acceptarea utilizatorului",
+        "Analiza primelor 50-80 review-uri Trustpilot"
+      ],
+      "responsible": "Marketing + Support"
+    },
+    {
+      "week": "9-13",
+      "actions": [
+        "Evaluare: 200+ review-uri Trustpilot?",
+        "Scor WikiFX peste 4.0?",
+        "Activare modul 'Interviu de Compliance' pentru payout-uri mari"
+      ],
+      "responsible": "Toată echipa"
+    }
+  ],
+  "timeline_90_days": [
+    {
+      "week": "1",
+      "actions": [
+        "Stop voucher",
+        "Ticket Trustpilot",
+        "Ștergere FSCA 47701 de pe site"
+      ],
+      "responsible": "Ionut + Sergiu"
+    },
+    {
+      "week": "2",
+      "actions": [
+        "Acces DNS",
+        "Cont Trustpilot Business",
+        "Trimitere documente revendicare WikiFX"
+      ],
+      "responsible": "IT"
+    },
+    {
+      "week": "3-4",
+      "actions": [
+        "Aprobare clauze T&C",
+        "Activare trigger-e automate email Trustpilot",
+        "Implementare 'Soft Flags' în backend"
+      ],
+      "responsible": "Ionut + Legal + Sergiu"
+    },
+    {
+      "week": "5-8",
+      "actions": [
+        "Actualizare T&C cu noile clauze",
+        "Activare 'Hard Breach' după acceptarea utilizatorului",
+        "Analiza primelor 50-80 review-uri Trustpilot"
+      ],
+      "responsible": "Marketing + Support"
+    },
+    {
+      "week": "9-13",
+      "actions": [
+        "Evaluare: 200+ review-uri Trustpilot?",
+        "Scor WikiFX peste 4.0?",
+        "Activare modul 'Interviu de Compliance' pentru payout-uri mari"
+      ],
+      "responsible": "Toată echipa"
+    }
+  ],
+  "risk_mitigation": [
+    {
+      "id": 1,
+      "risk": "Trustpilot șterge din nou",
+      "probability": "Mare",
+      "mitigation": "Invitații neutre, zero recompense."
+    },
+    {
+      "id": 2,
+      "risk": "WikiFX stagnează fără licență",
+      "probability": "Mare",
+      "mitigation": "Decizie privind licența cu aviz juridic."
+    },
+    {
+      "id": 3,
+      "risk": "Review-uri negative după conturi pierdute",
+      "probability": "Mare",
+      "mitigation": "Răspuns profesional în sub 24h."
+    },
+    {
+      "id": 4,
+      "risk": "Boți Martingale exploatează platforma",
+      "probability": "Mare",
+      "mitigation": "Clauze noi și flag-uri automate."
+    },
+    {
+      "id": 5,
+      "risk": "Cumpărare de conturi multiple",
+      "probability": "Medie",
+      "mitigation": "Limită de 300.000$ pe persoană."
+    },
+    {
+      "id": 6,
+      "risk": "Plângeri GDPR pentru email-uri",
+      "probability": "Mică",
+      "mitigation": "Consimțământ și dezabonare în fiecare email."
+    },
+    {
+      "id": 7,
+      "risk": "Review-uri false de la competitori",
+      "probability": "Mică",
+      "mitigation": "Monitorizare și raportare."
+    }
+  ],
+  "action_items_post_meeting": {
+    "source": "Slide 14 (text nefurnizat încă — completare necesară fără date inventate)",
+    "status": "awaiting_source",
+    "sergiu": [],
+    "ionut_echipa_g4": []
+  },
+  "budget": {
+    "monthly": {
+      "trustpilot": 200,
+      "email": 50,
+      "ai": 150,
+      "total": 400
+    },
+    "oneTime": {
+      "riskFlags": "5000-8000",
+      "legal": "de stabilit"
+    }
+  },
+  "decisions": [
+    {
+      "id": 1,
+      "decision": "Oprim voucherul de 50 € pentru review-uri",
+      "who": "Ionut",
+      "deadline": "Azi",
+      "status": "pending"
+    },
+    {
+      "id": 2,
+      "decision": "Deschidem ticket la Trustpilot Support",
+      "who": "Sergiu / Marketing",
+      "deadline": "48 ore",
+      "status": "pending"
+    },
+    {
+      "id": 3,
+      "decision": "Aprobăm clauzele noi pentru T&C",
+      "who": "Ionut + Legal",
+      "deadline": "7 zile",
+      "status": "pending"
+    },
+    {
+      "id": 4,
+      "decision": "Acces DNS pentru g4markets.com și g4trade.com",
+      "who": "IT",
+      "deadline": "7 zile",
+      "status": "pending"
+    },
+    {
+      "id": 5,
+      "decision": "Buget lunar de 300–450 $",
+      "who": "Ionut",
+      "deadline": "7 zile",
+      "status": "pending"
+    },
+    {
+      "id": 6,
+      "decision": "Structura G4Markets și G4Trade",
+      "who": "Ionut",
+      "deadline": "7 zile",
+      "status": "pending"
+    },
+    {
+      "id": 7,
+      "decision": "Confirmăm statutul licenței financiare",
+      "who": "Ionut + Legal",
+      "deadline": "14 zile",
+      "status": "pending"
+    }
+  ],
+  "system_logic": {
+    "source_of_truth": "/var/www/g4trade.online/data/g4_plan.json (local dev: ./data/g4_plan.json)",
+    "roles": {
+      "observer": "Sergiu (Observator / Watcher — doar citire și monitorizare)",
+      "admin": "Ionuț / Legal (autoritate finală de aprobare și modificare decizii)"
+    },
+    "hermes_commands": {
+      "existing": [
+        { "command": "/signals", "purpose": "Afișează semnalele de tranzacționare active" },
+        { "command": "/balance", "purpose": "Verifică balanța curentă a contului" },
+        { "command": "/payout", "purpose": "Consultă sau inițiază statusul unui payout" },
+        { "command": "/support", "purpose": "Deschide sau gestionează tichete de suport" },
+        { "command": "/review", "purpose": "Flux de solicitare/monitorizare review-uri neutre" }
+      ],
+      "plan_management": [
+        {
+          "command": "/plan status",
+          "auth": "observer_or_admin",
+          "effect": "Citește instant statusul curent al tuturor deciziilor din g4_plan.json"
+        },
+        {
+          "command": "/plan approve <id>",
+          "auth": "admin_only",
+          "effect": "Setează statusul deciziei <id> la 'approved' și salvează atomic în g4_plan.json"
+        },
+        {
+          "command": "/plan reject <id>",
+          "auth": "admin_only",
+          "effect": "Setează statusul deciziei <id> la 'rejected' și salvează atomic în g4_plan.json"
+        },
+        {
+          "command": "/plan pending <id>",
+          "auth": "admin_only",
+          "effect": "Readuce statusul deciziei <id> la 'pending' și salvează atomic în g4_plan.json"
+        }
+      ]
+    },
+    "system_rules": [
+      {
+        "id": "SR-01",
+        "name": "Soft Flag în Faza 1 (Anti-Martingale / Anti-Moonshot)",
+        "trigger": "Tranzacție care încalcă regula Anti-Martingale sau Anti-Moonshot",
+        "phase": "Faza 1 (fără blocare imediată)",
+        "block_immediately": false,
+        "actions": [
+          "Înregistrează un 'Warning' în baza de date asociat contului și tranzacției",
+          "Trimite o alertă pe Telegram către admin (Ionuț / Echipa de Risc)",
+          "Marchează contul în Dashboard cu un badge galben ('Warning')"
+        ],
+        "badge_color": "yellow",
+        "db_record_type": "Warning"
+      },
+      {
+        "id": "SR-02",
+        "name": "Sincronizare instant Admin Panel ↔ Hermes",
+        "trigger": "Adminul schimbă statusul unei decizii din 'pending' în 'approved' (sau 'rejected') în Admin Panel",
+        "phase": "Activ",
+        "block_immediately": false,
+        "actions": [
+          "Frontend trimite PATCH /api/g4-plan/decisions/:id cu Bearer JWT (role: 'admin')",
+          "Backend validează tokenul și scrie atomic noul status în data/g4_plan.json",
+          "Hermes citește direct același fișier (și API-ul folosește Cache-Control: no-cache), deci vede schimbarea instant"
+        ]
+      },
+      {
+        "id": "SR-03",
+        "name": "Separare roluri (Watcher vs. Admin)",
+        "trigger": "Orice încercare de modificare a unei decizii din plan",
+        "phase": "Activ",
+        "block_immediately": true,
+        "actions": [
+          "Sergiu (Observator) poate rula /plan status și vizualiza dashboard-ul",
+          "Modificările de status prin PATCH sau /plan approve|reject sunt permise exclusiv utilizatorilor cu rol 'admin'"
+        ]
+      }
+    ],
+    "user_stories": [
+      {
+        "id": "US-01",
+        "as_a": "Trader monitorizat de Hermes (Faza 1)",
+        "i_want": "Ca o încălcare Anti-Martingale sau Anti-Moonshot să nu îmi blocheze instant contul",
+        "so_that": "Echipa să poată evalua contextual tranzacția înainte de activarea Hard Breach în Faza 2",
+        "acceptance_criteria": [
+          "Trade-ul nu este oprit/blocat automat în Faza 1",
+          "Se salvează o înregistrare de tip 'Warning' în baza de date",
+          "Adminul primește alertă imediată pe Telegram",
+          "Contul apare marcat cu badge galben în Dashboard"
+        ]
+      },
+      {
+        "id": "US-02",
+        "as_a": "Admin (Ionuț / Legal)",
+        "i_want": "Să schimb statusul unei decizii din 'pending' în 'approved' din Admin Panel sau din Telegram (/plan approve <id>)",
+        "so_that": "Decizia să fie aplicată și vizibilă instant atât în Dashboard, cât și în Hermes",
+        "acceptance_criteria": [
+          "Admin Panel trimite PATCH /api/g4-plan/decisions/:id cu JWT valid",
+          "Backend actualizează atomic data/g4_plan.json",
+          "Hermes returnează noul status la următoarea comandă /plan status",
+          "Comenzile /plan approve <id> și /plan reject <id> funcționează și direct din Telegram pentru admini autorizați"
+        ]
+      },
+      {
+        "id": "US-03",
+        "as_a": "Observator (Sergiu)",
+        "i_want": "Să verific rapid progresul deciziilor cu /plan status fără risc de modificare accidentală",
+        "so_that": "Să urmăresc execuția planului de 90 de zile respectând autoritatea de aprobare",
+        "acceptance_criteria": [
+          "GET /api/g4-plan returnează date proaspete cu header Cache-Control: no-cache",
+          "/plan status listează numărul și starea fiecărei decizii",
+          "Orice tentativă neautorizată de PATCH returnează 401/403"
+        ]
+      }
+    ],
+    "api_contracts": [
+      {
+        "method": "GET",
+        "endpoint": "/api/g4-plan",
+        "auth": "none",
+        "status": "implemented",
+        "purpose": "Returnează JSON-ul complet al planului cu header Cache-Control: no-cache"
+      },
+      {
+        "method": "PATCH",
+        "endpoint": "/api/g4-plan/decisions/:id",
+        "auth": "Bearer JWT (role: 'admin')",
+        "body": "{ \"status\": \"pending\" | \"approved\" | \"rejected\" }",
+        "status": "implemented",
+        "purpose": "Actualizează atomic statusul deciziei în data/g4_plan.json pentru sincronizare instant cu Hermes"
+      },
+      {
+        "method": "GET",
+        "endpoint": "/api/admin/auth/status",
+        "auth": "none",
+        "status": "implemented",
+        "purpose": "Verifică dacă parola de admin este configurată (env sau setup inițial)"
+      },
+      {
+        "method": "POST",
+        "endpoint": "/api/admin/auth/setup",
+        "auth": "one_time_initial",
+        "status": "implemented",
+        "purpose": "Configurează parola inițială de admin dacă G4_ADMIN_PASSCODE nu este setat"
+      },
+      {
+        "method": "POST",
+        "endpoint": "/api/admin/auth/login",
+        "auth": "password",
+        "status": "implemented",
+        "purpose": "Emite JWT HS256 pentru rolul 'admin' (păstrat doar în memorie în client)"
+      },
+      {
+        "method": "POST",
+        "endpoint": "/api/risk/warnings",
+        "auth": "Internal service token / Hermes backend",
+        "body": "{ \"accountId\": \"string\", \"rule\": \"anti_martingale\" | \"anti_moonshot\", \"tradeId\": \"string\", \"severity\": \"Warning\", \"phase\": 1 }",
+        "status": "planned_vps",
+        "purpose": "Înregistrează un 'Warning' în baza de date fără blocare (Faza 1) și declanșează alerta Telegram către admin"
+      },
+      {
+        "method": "GET",
+        "endpoint": "/api/risk/accounts/:accountId/flags",
+        "auth": "Bearer JWT (admin / observer)",
+        "status": "planned_vps",
+        "purpose": "Returnează warning-urile active pentru afișarea badge-ului galben în Dashboard"
+      }
+    ]
+  }
+}

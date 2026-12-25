@@ -1259,6 +1259,360 @@ Dacă nu există rezultate concludente sau actualizări recente clare, mențione
     }
   });
 
+  app.get("/api/g4-plan", (_req: Request, res: Response) => {
+    const planPath = path.join(process.cwd(), "data", "g4_plan.json");
+
+    if (!fs.existsSync(planPath)) {
+      res.status(404).json({
+        error: "Planul G4 nu a fost găsit",
+        path: "./data/g4_plan.json",
+      });
+      return;
+    }
+
+    try {
+      const planData = JSON.parse(fs.readFileSync(planPath, "utf-8"));
+      res.setHeader("Cache-Control", "no-cache");
+      res.json(planData);
+    } catch (error) {
+      console.error("Eroare la citirea planului:", error);
+      res.status(500).json({
+        error: "Eroare la citirea planului",
+        message: error instanceof Error ? error.message : "Eroare necunoscută",
+      });
+    }
+  });
+
+  // ---- G4 Admin JWT Auth & Decision Status Mutation ----
+  const ALLOWED_DECISION_STATUSES = new Set(["pending", "approved", "rejected"]);
+  const JWT_TTL_SECONDS = 2 * 60 * 60;
+  const JWT_SIGNING_SECRET =
+    process.env.G4_JWT_SECRET?.trim() || crypto.randomBytes(32).toString("hex");
+  const DATA_DIR = path.resolve(process.cwd(), "data");
+  const ADMIN_HASH_FILE = path.resolve(DATA_DIR, ".g4_admin_hash.json");
+  const PLAN_FILE_DATA = path.resolve(DATA_DIR, "g4_plan.json");
+  const PLAN_FILE_ROOT = path.resolve(process.cwd(), "g4_plan.json");
+  const LOGIN_ATTEMPTS = new Map<string, { count: number; resetAt: number }>();
+
+  interface StoredAdminHash {
+    salt: string;
+    hash: string;
+    claimedAt: string;
+  }
+
+  let cachedAdminHash: StoredAdminHash | null = null;
+
+  function loadStoredAdminHash(): StoredAdminHash | null {
+    if (cachedAdminHash) return cachedAdminHash;
+    if (!ADMIN_HASH_FILE.startsWith(DATA_DIR + path.sep)) return null;
+    if (!fs.existsSync(ADMIN_HASH_FILE)) return null;
+    try {
+      const raw = JSON.parse(fs.readFileSync(ADMIN_HASH_FILE, "utf-8")) as Partial<StoredAdminHash>;
+      if (typeof raw?.salt === "string" && typeof raw?.hash === "string") {
+        cachedAdminHash = {
+          salt: raw.salt,
+          hash: raw.hash,
+          claimedAt: typeof raw.claimedAt === "string" ? raw.claimedAt : new Date().toISOString(),
+        };
+        return cachedAdminHash;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function hashPasswordScrypt(password: string, saltHex?: string): { salt: string; hash: string } {
+    const salt = saltHex || crypto.randomBytes(16).toString("hex");
+    const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+    return { salt, hash: derived };
+  }
+
+  function verifyConstantTimeText(candidate: string, expected: string): boolean {
+    const a = crypto.createHash("sha256").update(candidate).digest();
+    const b = crypto.createHash("sha256").update(expected).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  function verifyAdminPassword(password: string): boolean {
+    const envPasscode = process.env.G4_ADMIN_PASSCODE?.trim();
+    if (envPasscode) {
+      return verifyConstantTimeText(password, envPasscode);
+    }
+    const stored = loadStoredAdminHash();
+    if (!stored) return false;
+    const derivedHex = crypto.scryptSync(password, stored.salt, 64).toString("hex");
+    const a = Buffer.from(derivedHex, "hex");
+    const b = Buffer.from(stored.hash, "hex");
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  function base64UrlEncode(input: string | Buffer): string {
+    return Buffer.from(input).toString("base64url");
+  }
+
+  function signAdminJwt(): { token: string; expiresIn: number } {
+    const now = Math.floor(Date.now() / 1000);
+    const header = base64UrlEncode(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+    const payload = base64UrlEncode(
+      JSON.stringify({
+        sub: "g4-admin",
+        role: "admin",
+        iat: now,
+        exp: now + JWT_TTL_SECONDS,
+      })
+    );
+    const signature = crypto
+      .createHmac("sha256", JWT_SIGNING_SECRET)
+      .update(`${header}.${payload}`)
+      .digest("base64url");
+    return {
+      token: `${header}.${payload}.${signature}`,
+      expiresIn: JWT_TTL_SECONDS,
+    };
+  }
+
+  function verifyAdminJwt(token: string): { valid: boolean; role?: string; expired?: boolean } {
+    const parts = token.split(".");
+    if (parts.length !== 3) return { valid: false };
+    const [header, payload, signature] = parts;
+    const expectedSig = crypto
+      .createHmac("sha256", JWT_SIGNING_SECRET)
+      .update(`${header}.${payload}`)
+      .digest("base64url");
+
+    const sigBuf = Buffer.from(signature);
+    const expBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return { valid: false };
+    }
+
+    try {
+      const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")) as {
+        role?: string;
+        exp?: number;
+      };
+      const now = Math.floor(Date.now() / 1000);
+      if (typeof decoded.exp !== "number" || decoded.exp < now) {
+        return { valid: false, expired: true };
+      }
+      return { valid: true, role: decoded.role };
+    } catch {
+      return { valid: false };
+    }
+  }
+
+  function checkLoginRateLimit(ip: string): boolean {
+    const now = Date.now();
+    const record = LOGIN_ATTEMPTS.get(ip);
+    if (!record || record.resetAt <= now) {
+      LOGIN_ATTEMPTS.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+      return true;
+    }
+    if (record.count >= 12) return false;
+    record.count += 1;
+    return true;
+  }
+
+  function writeJsonAtomically(targetPath: string, data: unknown): void {
+    const dir = path.dirname(targetPath);
+    fs.mkdirSync(dir, { recursive: true });
+    const tmpPath = path.join(dir, `.tmp_${Date.now()}_${crypto.randomBytes(4).toString("hex")}.json`);
+    fs.writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, "utf-8");
+    fs.renameSync(tmpPath, targetPath);
+  }
+
+  app.get("/api/admin/auth/status", (_req: Request, res: Response) => {
+    const envConfigured = Boolean(process.env.G4_ADMIN_PASSCODE?.trim());
+    const stored = envConfigured ? null : loadStoredAdminHash();
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      configured: envConfigured || Boolean(stored),
+      source: envConfigured ? "env" : stored ? "setup" : "none",
+    });
+  });
+
+  app.post("/api/admin/auth/setup", (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (process.env.G4_ADMIN_PASSCODE?.trim()) {
+      res.status(409).json({
+        error: "Parola admin este deja configurată în variabilele de mediu.",
+      });
+      return;
+    }
+    if (loadStoredAdminHash()) {
+      res.status(409).json({
+        error: "Parola admin a fost deja setată. Folosește formularul de autentificare.",
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const password = typeof body?.password === "string" ? body.password : "";
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({
+        error: "Parola admin trebuie să aibă între 8 și 128 de caractere.",
+      });
+      return;
+    }
+
+    try {
+      const { salt, hash } = hashPasswordScrypt(password);
+      const record: StoredAdminHash = {
+        salt,
+        hash,
+        claimedAt: new Date().toISOString(),
+      };
+      if (!ADMIN_HASH_FILE.startsWith(DATA_DIR + path.sep)) {
+        res.status(500).json({ error: "Cale internă invalidă." });
+        return;
+      }
+      writeJsonAtomically(ADMIN_HASH_FILE, record);
+      cachedAdminHash = record;
+
+      const { token, expiresIn } = signAdminJwt();
+      res.status(201).json({
+        token,
+        role: "admin",
+        expiresIn,
+      });
+    } catch (err) {
+      console.error("Eroare la configurarea parolei admin:", err);
+      res.status(500).json({ error: "Nu s-a putut salva parola admin." });
+    }
+  });
+
+  app.post("/api/admin/auth/login", (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    const clientIp = req.ip || "unknown";
+    if (!checkLoginRateLimit(clientIp)) {
+      res.status(429).json({
+        error: "Prea multe încercări. Așteaptă câteva minute și reîncearcă.",
+      });
+      return;
+    }
+
+    const envConfigured = Boolean(process.env.G4_ADMIN_PASSCODE?.trim());
+    if (!envConfigured && !loadStoredAdminHash()) {
+      res.status(412).json({
+        error: "Configurează mai întâi parola de administrator.",
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const password = typeof body?.password === "string" ? body.password : "";
+    if (!password || !verifyAdminPassword(password)) {
+      res.status(401).json({ error: "Parolă admin incorectă." });
+      return;
+    }
+
+    LOGIN_ATTEMPTS.delete(clientIp);
+    const { token, expiresIn } = signAdminJwt();
+    res.json({
+      token,
+      role: "admin",
+      expiresIn,
+    });
+  });
+
+  app.patch("/api/g4-plan/decisions/:id", (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+
+    const authHeader = req.headers.authorization || "";
+    const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+    if (!match) {
+      res.status(401).json({
+        error: "Autentificare necesară (token JWT lipsă).",
+      });
+      return;
+    }
+
+    const verification = verifyAdminJwt(match[1].trim());
+    if (!verification.valid) {
+      res.status(401).json({
+        error: verification.expired
+          ? "Sesiunea admin a expirat. Autentifică-te din nou."
+          : "Token JWT invalid.",
+      });
+      return;
+    }
+    if (verification.role !== "admin") {
+      res.status(403).json({
+        error: "Acces interzis. Doar rolul admin poate modifica deciziile.",
+      });
+      return;
+    }
+
+    const decisionId = Number(req.params.id);
+    if (!Number.isInteger(decisionId) || decisionId <= 0) {
+      res.status(400).json({ error: "ID decizie invalid." });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const nextStatus = typeof body?.status === "string" ? body.status.trim() : "";
+    if (!ALLOWED_DECISION_STATUSES.has(nextStatus)) {
+      res.status(400).json({
+        error: "Status invalid. Valori permise: pending, approved, rejected.",
+      });
+      return;
+    }
+
+    if (!PLAN_FILE_DATA.startsWith(DATA_DIR + path.sep) || !fs.existsSync(PLAN_FILE_DATA)) {
+      res.status(404).json({
+        error: "Planul G4 nu a fost găsit",
+        path: "./data/g4_plan.json",
+      });
+      return;
+    }
+
+    try {
+      const planData = JSON.parse(fs.readFileSync(PLAN_FILE_DATA, "utf-8")) as {
+        decisions?: Array<{ id: number; status: string; [key: string]: unknown }>;
+        [key: string]: unknown;
+      };
+
+      if (!Array.isArray(planData.decisions)) {
+        res.status(500).json({ error: "Structura fișierului g4_plan.json este invalidă." });
+        return;
+      }
+
+      const targetIndex = planData.decisions.findIndex((d) => d.id === decisionId);
+      if (targetIndex === -1) {
+        res.status(404).json({ error: `Decizia #${decisionId} nu a fost găsită.` });
+        return;
+      }
+
+      planData.decisions[targetIndex] = {
+        ...planData.decisions[targetIndex],
+        status: nextStatus,
+      };
+
+      writeJsonAtomically(PLAN_FILE_DATA, planData);
+      // Mirror to root g4_plan.json when present so both copies stay synchronized
+      if (
+        PLAN_FILE_ROOT.startsWith(path.resolve(process.cwd()) + path.sep) &&
+        fs.existsSync(PLAN_FILE_ROOT)
+      ) {
+        writeJsonAtomically(PLAN_FILE_ROOT, planData);
+      }
+
+      res.json({
+        message: "Decizie actualizată cu succes",
+        decision: planData.decisions[targetIndex],
+        decisions: planData.decisions,
+      });
+    } catch (error) {
+      console.error("Eroare la actualizarea deciziei:", error);
+      res.status(500).json({
+        error: "Eroare la actualizarea fișierului g4_plan.json",
+        message: error instanceof Error ? error.message : "Eroare necunoscută",
+      });
+    }
+  });
+
   if (process.env.NODE_ENV === "production") {
     const distDir = path.resolve(process.cwd(), "dist");
     app.use(express.static(distDir));
