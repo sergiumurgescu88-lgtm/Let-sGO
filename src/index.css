@@ -33,6 +33,11 @@
     radial-gradient(ellipse 55% 40% at 88% 8%, rgba(14, 165, 233, 0.1), transparent 60%);
 }
 
+.font-hieroglyphs {
+  font-family: "Noto Sans Egyptian Hieroglyphs", "Segoe UI Historic", "Apple Symbols", sans-serif;
+  letter-spacing: 0.08em;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

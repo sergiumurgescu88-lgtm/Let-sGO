@@ -5,14 +5,17 @@ import {
   FilePlus2,
   FileText,
   LayoutDashboard,
+  LogOut,
   Moon,
   ShieldAlert,
   Sun,
 } from 'lucide-react';
 import Plan90Dashboard from './Plan90Dashboard';
 import G4AiAssistant from './G4AiAssistant';
+import LoginGate from './LoginGate';
 
 const THEME_STORAGE_KEY = 'g4_amx_theme';
+const SESSION_UNLOCK_KEY = 'g4_amx_session_unlocked';
 
 /**
  * Configurația unificată de navigare Mobile-First (90%):
@@ -47,7 +50,17 @@ function getInitialTheme() {
   return document.documentElement.classList.contains('dark');
 }
 
+function getInitialAuth() {
+  if (typeof window === 'undefined') return false;
+  try {
+    return sessionStorage.getItem(SESSION_UNLOCK_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export default function AppLayout() {
+  const [isAuthenticated, setIsAuthenticated] = useState(getInitialAuth);
   const [activeTab, setActiveTab] = useState('prezentare');
   const [openNewReportSignal, setOpenNewReportSignal] = useState(0);
   const [isDark, setIsDark] = useState(getInitialTheme);
@@ -61,6 +74,34 @@ export default function AppLayout() {
       // Ignore storage quota/availability errors
     }
   }, [isDark]);
+
+  const handleAuthenticated = () => {
+    setIsAuthenticated(true);
+    try {
+      sessionStorage.setItem(SESSION_UNLOCK_KEY, 'true');
+    } catch {
+      // Ignore storage quota/availability errors
+    }
+  };
+
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    try {
+      sessionStorage.removeItem(SESSION_UNLOCK_KEY);
+    } catch {
+      // Ignore storage quota/availability errors
+    }
+  };
+
+  if (!isAuthenticated) {
+    return (
+      <LoginGate
+        onAuthenticated={handleAuthenticated}
+        isDark={isDark}
+        onToggleTheme={() => setIsDark((prev) => !prev)}
+      />
+    );
+  }
 
   return (
     <MotionConfig reducedMotion="user">
@@ -136,6 +177,16 @@ export default function AppLayout() {
                 ) : (
                   <Moon className="h-5 w-5 text-slate-700" aria-hidden="true" />
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                aria-label="Blochează și revino la pagina de login"
+                title="Deconectare"
+                className="inline-flex h-12 min-h-[48px] w-12 min-w-[48px] cursor-pointer items-center justify-center rounded-xl border border-slate-200/80 bg-white/80 text-slate-700 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-slate-100 hover:shadow-md dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-700/80"
+              >
+                <LogOut className="h-4.5 w-4.5" aria-hidden="true" />
               </button>
 
               <button
